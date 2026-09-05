@@ -1,0 +1,6 @@
+"use client";
+import { useEffect, useState } from "react";
+import { EditorContent, useEditor, type JSONContent } from "@tiptap/react";
+import StarterKit from "@tiptap/starter-kit";
+import Underline from "@tiptap/extension-underline";
+export function DraftEditor({ content, name="contentJson" }:{content:JSONContent;name?:string}){const [json,setJson]=useState(JSON.stringify(content));const editor=useEditor({extensions:[StarterKit,Underline],content,onUpdate:({editor})=>setJson(JSON.stringify(editor.getJSON()))});useEffect(()=>{if(editor) editor.commands.setContent(content)},[editor,content]);if(!editor)return null;return <div className="rounded border"><input type="hidden" name={name} value={json}/><div className="flex gap-2 border-b p-2"><button type="button" onClick={()=>editor.chain().focus().toggleBold().run()}>Bold</button><button type="button" onClick={()=>editor.chain().focus().toggleItalic().run()}>Italic</button><button type="button" onClick={()=>editor.chain().focus().toggleUnderline().run()}>Underline</button><button type="button" onClick={()=>editor.chain().focus().toggleBulletList().run()}>Bullets</button><button type="button" onClick={()=>editor.chain().focus().toggleOrderedList().run()}>Numbered</button></div><EditorContent editor={editor} className="min-h-72 p-4 [&_.ProseMirror]:min-h-64 [&_.ProseMirror]:outline-none"/></div>}

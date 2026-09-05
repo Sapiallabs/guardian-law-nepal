@@ -1,0 +1,1 @@
+ALTER TABLE "roles" ADD COLUMN "system_role" boolean DEFAULT false NOT NULL;

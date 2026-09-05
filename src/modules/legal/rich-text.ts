@@ -1,0 +1,2 @@
+export const emptyDocument = { type: "doc", content: [{ type: "paragraph" }] };
+export function extractPlainText(value: unknown): string { if (!value || typeof value !== "object") return ""; const node=value as {text?:unknown;content?:unknown}; const own=typeof node.text === "string" ? node.text : ""; const children=Array.isArray(node.content)?node.content.map(extractPlainText).filter(Boolean).join("\n"):""; return [own,children].filter(Boolean).join(own&&children?"\n":"").trim(); }

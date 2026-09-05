@@ -1,0 +1,62 @@
+import "server-only";
+import { eq } from "drizzle-orm";
+import { headers } from "next/headers";
+import { redirect } from "next/navigation";
+import { getDatabase } from "@/db/client";
+import { permissions, rolePermissions, roles, userRoles } from "@/db/schema";
+import { auth } from "./auth";
+import { accessStatus, type PermissionKey, type RoleKey } from "./rbac";
+
+export type Principal = {
+  id: string;
+  name: string;
+  email: string;
+  roles: RoleKey[];
+  permissions: PermissionKey[];
+};
+
+export async function getCurrentPrincipal(): Promise<Principal | null> {
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session) return null;
+
+  const rows = await getDatabase()
+    .select({ roleKey: roles.key, permissionKey: permissions.key })
+    .from(userRoles)
+    .innerJoin(roles, eq(userRoles.roleId, roles.id))
+    .leftJoin(rolePermissions, eq(roles.id, rolePermissions.roleId))
+    .leftJoin(permissions, eq(rolePermissions.permissionId, permissions.id))
+    .where(eq(userRoles.userId, session.user.id));
+
+  return {
+    id: session.user.id,
+    name: session.user.name,
+    email: session.user.email,
+    roles: [...new Set(rows.map((row) => row.roleKey))] as RoleKey[],
+    permissions: [
+      ...new Set(
+        rows.flatMap((row) => (row.permissionKey ? [row.permissionKey] : [])),
+      ),
+    ] as PermissionKey[],
+  };
+}
+
+export async function getAccessResult(permission: PermissionKey): Promise<
+  | { kind: "unauthenticated" }
+  | { kind: "forbidden"; principal: Principal }
+  | { kind: "authorized"; principal: Principal }
+> {
+  const principal = await getCurrentPrincipal();
+  if (!principal) return { kind: "unauthenticated" };
+  const status = accessStatus(principal, permission);
+  if (status === "forbidden") {
+    return { kind: "forbidden", principal };
+  }
+  return { kind: "authorized", principal };
+}
+
+export async function requirePagePermission(permission: PermissionKey) {
+  const result = await getAccessResult(permission);
+  if (result.kind === "unauthenticated") redirect("/login");
+  if (result.kind === "forbidden") redirect("/unauthorized");
+  return result.principal;
+}

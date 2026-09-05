@@ -1,0 +1,1 @@
+CREATE INDEX "section_revisions_content_text_fts_index" ON "section_revisions" USING gin (to_tsvector('simple', "content_text"));
