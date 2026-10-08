@@ -1,35 +1,72 @@
 import Link from "next/link";
 import { signOutAction } from "@/app/login/actions";
 import { getCurrentPrincipal } from "@/modules/auth/access";
+import { AccountMenu } from "./account-menu";
 import { Container } from "./container";
 import { HeaderNavigation } from "./header-navigation";
+import { HeaderSearch } from "./header-search";
 
 export async function SiteHeader() {
   const principal = await getCurrentPrincipal();
+  const canSearch = principal?.permissions.includes("law:read-published");
+
   return (
     <header className="border-b bg-card/90 backdrop-blur">
-      <Container className="flex h-16 items-center justify-between">
-        <Link
-          className="flex items-center gap-3 font-semibold tracking-tight text-foreground"
-          href="/"
-        >
-          <span
-            aria-hidden="true"
-            className="flex size-8 items-center justify-center rounded-md bg-primary text-sm font-bold text-primary-foreground"
+      <Container className="py-3 xl:py-0">
+        <div className="flex min-h-10 items-center gap-2.5 xl:h-16">
+          <Link
+            aria-label="Guardian Learning Hub home"
+            className="flex shrink-0 items-center gap-2.5 font-semibold tracking-tight text-foreground"
+            href="/"
           >
-            G
-          </span>
-          <span>Guardian Law Nepal</span>
-        </Link>
-        {principal ? (
-          <div className="flex items-center gap-1 text-sm">
-            <span className="hidden text-muted-foreground sm:block">{principal.name}</span>
-            <HeaderNavigation permissions={principal.permissions} />
-            <form action={signOutAction}><button className="rounded-md px-2 py-1 font-medium text-primary transition-colors hover:bg-muted" type="submit">Sign out</button></form>
-          </div>
-        ) : (
-          <Link className="text-sm font-medium text-primary hover:underline" href="/login">Sign in</Link>
-        )}
+            <span
+              aria-hidden="true"
+              className="flex size-8 items-center justify-center rounded-md bg-primary text-sm font-bold text-primary-foreground"
+            >
+              G
+            </span>
+            <span className="hidden sm:inline">Guardian Learning Hub</span>
+          </Link>
+          {principal ? (
+            <>
+              <HeaderNavigation className="hidden shrink-0 xl:flex" permissions={principal.permissions} />
+              {canSearch ? <HeaderSearch className="hidden min-w-0 flex-1 sm:block" /> : <div className="flex-1" />}
+              <AccountMenu
+                className="hidden shrink-0 md:block"
+                email={principal.email}
+                name={principal.name}
+                roles={principal.roles}
+              />
+              <details className="relative ml-auto shrink-0 xl:hidden">
+                <summary aria-label="Open navigation menu" className="flex size-10 cursor-pointer list-none items-center justify-center rounded-md border bg-card text-primary transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+                  <svg aria-hidden="true" className="size-5" fill="none" viewBox="0 0 24 24">
+                    <path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" strokeLinecap="round" strokeWidth="1.8" />
+                  </svg>
+                  <span className="sr-only">Open navigation menu</span>
+                </summary>
+                <div className="absolute right-0 z-50 mt-2 w-[min(22rem,calc(100vw-2.5rem))] rounded-lg border bg-card p-2 shadow-sm">
+                  <div className="border-b px-3 py-2.5">
+                    <p className="truncate text-sm font-semibold">{principal.name || principal.email}</p>
+                    <p className="mt-0.5 truncate text-xs text-muted-foreground">{principal.email}</p>
+                  </div>
+                  <HeaderNavigation
+                    className="mt-2 flex-col items-stretch gap-1"
+                    linkClassName="justify-start px-3"
+                    permissions={principal.permissions}
+                  />
+                  <form action={signOutAction} className="mt-2 border-t pt-2">
+                    <button className="w-full rounded-md px-3 py-2 text-left text-sm font-medium text-primary transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" type="submit">
+                      Sign out
+                    </button>
+                  </form>
+                </div>
+              </details>
+            </>
+          ) : (
+            <Link className="ml-auto text-sm font-medium text-primary hover:underline" href="/login">Sign in</Link>
+          )}
+        </div>
+        {principal && canSearch ? <HeaderSearch className="mt-3 sm:hidden" /> : null}
       </Container>
     </header>
   );

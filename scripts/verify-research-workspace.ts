@@ -5,10 +5,11 @@ import { getDatabase } from "@/db/client";
 import { annotations, chapters, laws, recentViews, bookmarks, sectionRevisions, sections, users } from "@/db/schema";
 import { createChapter, createLaw, createSection, ensureEditableDraft, getDraft, publishDraft, saveDraft } from "@/modules/legal/content";
 import { getPublishedSection } from "@/modules/legal/reader";
+import { findReaderSearchMatches } from "@/modules/legal/reader-search";
 import { searchPublishedLaw } from "@/modules/legal/search";
 import { createAnnotation, getRecentViews, getUserAnnotationsForRevision, getUserBookmarks, recordRecentView, toggleBookmark, updateUserAnnotationComment } from "@/modules/legal/workspace";
 
-config({ path: ".env.local", override: true });
+config({ path: ".env.local", override: false });
 
 function assert(value: unknown, message: string): asserts value { if (!value) throw new Error(message); }
 async function main() {
@@ -24,11 +25,17 @@ async function main() {
     const currentJson = { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Published annual compliance requirement." }] }] };
     await saveDraft({ lawId, sectionId: section.id, contentJson: currentJson, userId: userA.id }); const ready = await getDraft(section.id); assert(ready, "Draft missing after save."); await publishDraft({ sectionId: section.id, revisionId: ready.id, userId: userA.id });
     const historical = ready.id; const newDraft = await ensureEditableDraft(section.id, userA.id); const draftJson = { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Secret quarterly draft wording." }] }] }; await saveDraft({ lawId, sectionId: section.id, contentJson: draftJson, userId: userA.id });
-    const current = await getPublishedSection(law.slug, section.id); assert(current?.revision.id === historical && current.revision.contentText.includes("annual"), "Reader selected draft instead of current published revision.");
+    const current = await getPublishedSection(law.slug, section.id); assert(current?.revision.id === historical && current.revision.contentText.includes("annual"), "Reader selected draft instead of current published revision."); assert(current, "Current published reader content is missing.");
+    assert(findReaderSearchMatches(current.revision.contentJson, { exactPhrase: false, query: "annual compliance", terms: ["annual", "compliance"] }).length === 2, "Reader search context did not match the current published content.");
+    assert(findReaderSearchMatches(current.revision.contentJson, { exactPhrase: false, query: "quarterly draft", terms: ["quarterly", "draft"] }).length === 0, "Reader search context leaked later draft text.");
     const publishedSearch = await searchPublishedLaw("annual compliance"); const draftSearch = await searchPublishedLaw("quarterly draft"); assert(publishedSearch.some((item) => item.sectionId === section.id), "Search did not return published content."); assert(!draftSearch.some((item) => item.sectionId === section.id), "Search leaked draft content.");
     await createAnnotation({ userId: userA.id, sectionId: section.id, revisionId: historical, selectedText: "annual compliance", anchor: { start: 10, end: 27 }, noteContent: "Private note" });
     assert(userBId, "Privacy test user was not created.");
     const ownerHighlights = await getUserAnnotationsForRevision(userA.id, historical); assert(ownerHighlights.length === 1 && (await getUserAnnotationsForRevision(userBId, historical)).length === 0, "Annotation ownership was not isolated.");
+    const annotationStateBeforeSearch = JSON.stringify(ownerHighlights.map((annotation) => ({ id: annotation.id, anchor: annotation.anchor, comments: annotation.comments.map((comment) => comment.id) })));
+    findReaderSearchMatches(current.revision.contentJson, { exactPhrase: false, query: "annual compliance", terms: ["annual", "compliance"] });
+    const annotationStateAfterSearch = JSON.stringify((await getUserAnnotationsForRevision(userA.id, historical)).map((annotation) => ({ id: annotation.id, anchor: annotation.anchor, comments: annotation.comments.map((comment) => comment.id) })));
+    assert(annotationStateBeforeSearch === annotationStateAfterSearch, "Temporary reader search mutated private annotations.");
     const commentId = ownerHighlights[0].comments[0]?.id; assert(commentId, "Annotation comment was not created.");
     await updateUserAnnotationComment(userBId, commentId, "intrusion").then(() => { throw new Error("Cross-user annotation update succeeded."); }).catch((error: unknown) => { if (error instanceof Error && error.message.includes("Cross-user")) throw error; });
     assert(await toggleBookmark(userA.id, section.id), "Bookmark creation failed."); assert(!(await toggleBookmark(userA.id, section.id)) && !(await getUserBookmarks(userA.id)).some((bookmark) => bookmark.sectionId === section.id), "Bookmark toggle was not idempotent."); await toggleBookmark(userA.id, section.id);

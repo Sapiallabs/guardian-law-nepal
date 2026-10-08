@@ -287,6 +287,51 @@ export const sections = mysqlTable(
   ],
 );
 
+// Administrative content events are not legal revisions. These identifiers
+// intentionally are snapshots rather than restrictive foreign keys: an audit
+// event must remain available even if its law, chapter, section, or actor is
+// later removed through a separately authorized administrative workflow.
+//
+// The physical table name is retained for backwards compatibility with the
+// existing section-reorder audit trail. Non-reorder events leave the
+// reorder-specific columns null and carry their immutable detail in metadata.
+export const sectionReorderAuditEvents = mysqlTable(
+  "section_reorder_audit_events",
+  {
+    id: primaryUuid(),
+    action: varchar("action", { length: 64 }).notNull(),
+    lawId: uuid("law_id").notNull(),
+    chapterId: uuid("chapter_id").notNull(),
+    sectionId: uuid("section_id"),
+    sectionNumber: varchar("section_number", { length: 64 }),
+    oldSortOrder: int("old_sort_order"),
+    newSortOrder: int("new_sort_order"),
+    placement: varchar("placement", { length: 16 }),
+    targetSectionId: uuid("target_section_id"),
+    targetSectionNumber: varchar("target_section_number", { length: 64 }),
+    // This is an immutable snapshot of the authenticated server principal
+    // that caused the reorder. It deliberately has no client-controlled
+    // counterpart and remains after a later user deletion.
+    changedByUserId: uuid("changed_by_user_id").notNull(),
+    changedAt: dateTime("changed_at").default(currentTimestamp).notNull(),
+    metadata: json("metadata").notNull(),
+  },
+  (table) => [
+    index("section_reorder_audit_events_law_changed_index").on(
+      table.lawId,
+      table.changedAt,
+    ),
+    index("section_reorder_audit_events_section_changed_index").on(
+      table.sectionId,
+      table.changedAt,
+    ),
+    index("section_reorder_audit_events_changed_by_user_index").on(
+      table.changedByUserId,
+      table.changedAt,
+    ),
+  ],
+);
+
 export const amendments = mysqlTable(
   "amendments",
   {

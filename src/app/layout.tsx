@@ -5,12 +5,12 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: {
-    default: "Guardian Law Nepal",
-    template: "%s | Guardian Law Nepal",
+    default: "Guardian Learning Hub",
+    template: "%s | Guardian Learning Hub",
   },
   description:
-    "Guardian Law Nepal is a professional legal reference workspace for structured Nepalese legislation.",
-  applicationName: "Guardian Law Nepal",
+    "Guardian Learning Hub is a professional legal reference workspace for structured Nepalese legislation.",
+  applicationName: "Guardian Learning Hub",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {

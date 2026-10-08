@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { parseEnvironment } from "@/lib/env";
+import { MINIMUM_AUTH_SECRET_LENGTH, parseEnvironment } from "@/lib/env";
+
+const testAuthSecret = "GuardianLawNepalBrowserTestSecret!2026-HighEntropy";
 
 describe("parseEnvironment", () => {
   it("accepts a MySQL database URL and application URL", () => {
     const environment = parseEnvironment({
       DATABASE_URL: "mysql://guardian:password@localhost:3306/guardian_law",
       APP_URL: "http://localhost:3000",
-      AUTH_SECRET: "a".repeat(32),
+      AUTH_SECRET: testAuthSecret,
     });
 
     expect(environment.DATABASE_URL).toBe(
@@ -50,6 +52,22 @@ describe("parseEnvironment", () => {
       parseEnvironment({
         DATABASE_URL: "mysql://guardian:password@localhost:3306/guardian_law",
         DATABASE_POOL_LIMIT: "21",
+      }),
+    ).toThrow();
+  });
+
+  it("rejects short or low-entropy authentication secrets", () => {
+    expect(() =>
+      parseEnvironment({
+        DATABASE_URL: "mysql://guardian:password@localhost:3306/guardian_law",
+        AUTH_SECRET: "a".repeat(MINIMUM_AUTH_SECRET_LENGTH),
+      }),
+    ).toThrow();
+
+    expect(() =>
+      parseEnvironment({
+        DATABASE_URL: "mysql://guardian:password@localhost:3306/guardian_law",
+        AUTH_SECRET: "short-secret",
       }),
     ).toThrow();
   });

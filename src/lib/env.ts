@@ -1,5 +1,19 @@
 import { z } from "zod";
 
+export const MINIMUM_AUTH_SECRET_LENGTH = 48;
+const MINIMUM_AUTH_SECRET_UNIQUE_CHARACTERS = 16;
+
+const authSecretSchema = z
+  .string()
+  .min(
+    MINIMUM_AUTH_SECRET_LENGTH,
+    `AUTH_SECRET must be at least ${MINIMUM_AUTH_SECRET_LENGTH} characters.`,
+  )
+  .refine(
+    (value) => new Set(value).size >= MINIMUM_AUTH_SECRET_UNIQUE_CHARACTERS,
+    "AUTH_SECRET must be generated from a high-entropy source.",
+  );
+
 const mysqlUrlSchema = z
   .string()
   .url()
@@ -17,7 +31,7 @@ const environmentInputSchema = z.object({
   DATABASE_PASSWORD: z.string().optional(),
   DATABASE_POOL_LIMIT: z.coerce.number().int().min(1).max(20).optional().default(5),
   APP_URL: z.string().url().default("http://localhost:3000"),
-  AUTH_SECRET: z.string().min(32).optional(),
+  AUTH_SECRET: authSecretSchema.optional(),
 });
 
 function databaseUrlFromParts(environment: z.infer<typeof environmentInputSchema>): string {

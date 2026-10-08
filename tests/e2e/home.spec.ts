@@ -1,10 +1,10 @@
 import { expect, test } from "@playwright/test";
 
-test("the homepage identifies Guardian Law Nepal", async ({ page }) => {
+test("the homepage identifies Guardian Learning Hub", async ({ page }) => {
   await page.goto("/");
 
   await expect(
-    page.getByRole("heading", { level: 1, name: "Guardian Law Nepal" }),
+    page.getByRole("heading", { level: 1, name: "Guardian Learning Hub" }),
   ).toBeVisible();
 });
 

@@ -1,3 +1,5 @@
+import { amendmentCitationValidationError } from "./citations";
+
 export type PublicationCandidate = {
   sectionId: string;
   revisionSectionId: string;
@@ -11,6 +13,8 @@ export function publicationValidationError(candidate: PublicationCandidate): str
   if (candidate.status !== "DRAFT") return "Only drafts can be published.";
   if (!isRichTextDocument(candidate.contentJson)) return "Legal content is invalid.";
   if (!candidate.contentText.trim()) return "Legal text cannot be empty.";
+  const citationError = amendmentCitationValidationError(candidate.contentJson);
+  if (citationError) return citationError;
   return null;
 }
 

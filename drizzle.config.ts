@@ -1,10 +1,7 @@
-import { config } from "dotenv";
 import { defineConfig } from "drizzle-kit";
-import { parseEnvironment } from "./src/lib/env";
+import { loadMigrationEnvironment } from "./src/lib/migration-environment";
 
-config({ path: ".env.local", override: true });
-
-const { DATABASE_URL } = parseEnvironment(process.env);
+const { DATABASE_URL } = loadMigrationEnvironment();
 
 export default defineConfig({
   dialect: "mysql",

@@ -1,7 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, ne } from "drizzle-orm";
 
 import { getDatabase } from "@/db/client";
 import { getAffectedRows } from "@/db/write-result";
@@ -23,6 +23,36 @@ export async function getUserAnnotationsForRevision(userId: string, revisionId: 
   const ids = highlights.map((highlight) => highlight.id);
   const comments = ids.length ? await db.select().from(annotationComments).where(and(eq(annotationComments.userId, userId), inArray(annotationComments.annotationId, ids))).orderBy(annotationComments.createdAt) : [];
   return highlights.map((highlight) => ({ ...highlight, comments: comments.filter((comment) => comment.annotationId === highlight.id) }));
+}
+
+/**
+ * Earlier annotations intentionally remain on their immutable revision. This
+ * lookup is only for the current-reader notice; it never migrates an anchor.
+ */
+export async function getUserPreviousAnnotationsForSection(
+  userId: string,
+  sectionId: string,
+  currentRevisionId: string,
+) {
+  return getDatabase()
+    .select({
+      annotationId: annotations.id,
+      revisionId: sectionRevisions.id,
+      revisionNumber: sectionRevisions.revisionNumber,
+    })
+    .from(annotations)
+    .innerJoin(
+      sectionRevisions,
+      eq(annotations.sectionRevisionId, sectionRevisions.id),
+    )
+    .where(
+      and(
+        eq(annotations.userId, userId),
+        eq(annotations.sectionId, sectionId),
+        ne(annotations.sectionRevisionId, currentRevisionId),
+      ),
+    )
+    .orderBy(desc(sectionRevisions.revisionNumber), desc(annotations.createdAt));
 }
 
 export async function createAnnotation(input: { userId: string; sectionId: string; revisionId: string; selectedText: string; anchor: Anchor; noteContent?: string }) {
@@ -75,6 +105,32 @@ export async function deleteUserAnnotation(userId: string, annotationId: string)
   if (!existing) throw new Error("Annotation was not found.");
   const deleted = await db.delete(annotations).where(and(eq(annotations.id, annotationId), eq(annotations.userId, userId)));
   if (getAffectedRows(deleted) !== 1) throw new Error("Annotation was not found.");
+}
+
+export async function deleteUserPreviousAnnotationsForSection(
+  userId: string,
+  sectionId: string,
+  currentRevisionId: string,
+) {
+  const db = getDatabase();
+  const [section] = await db
+    .select({ currentPublishedRevisionId: sections.currentPublishedRevisionId })
+    .from(sections)
+    .where(eq(sections.id, sectionId))
+    .limit(1);
+  if (section?.currentPublishedRevisionId !== currentRevisionId) {
+    throw new Error("The current section revision has changed. Reload before deleting annotations.");
+  }
+
+  await db
+    .delete(annotations)
+    .where(
+      and(
+        eq(annotations.userId, userId),
+        eq(annotations.sectionId, sectionId),
+        ne(annotations.sectionRevisionId, currentRevisionId),
+      ),
+    );
 }
 export async function toggleBookmark(userId: string, sectionId: string) { const db = getDatabase(); const [existing] = await db.select().from(bookmarks).where(and(eq(bookmarks.userId, userId), eq(bookmarks.sectionId, sectionId))).limit(1); if (existing) { await db.delete(bookmarks).where(eq(bookmarks.id, existing.id)); return false; } await db.insert(bookmarks).values({ userId, sectionId }); return true; }
 export async function isBookmarked(userId: string, sectionId: string) { const [row] = await getDatabase().select({ id: bookmarks.id }).from(bookmarks).where(and(eq(bookmarks.userId, userId), eq(bookmarks.sectionId, sectionId))).limit(1); return Boolean(row); }

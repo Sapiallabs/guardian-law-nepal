@@ -7,16 +7,29 @@ import { listPublishedAmendments } from "./amendments";
 const published = eq(sectionRevisions.status, "PUBLISHED");
 
 export async function getPublishedLaws() {
-  const rows = await getDatabase().selectDistinct({ id: laws.id, title: laws.title, shortTitle: laws.shortTitle, slug: laws.slug, description: laws.description, instrumentType: laws.instrumentType }).from(laws).innerJoin(sections, eq(sections.lawId, laws.id)).innerJoin(sectionRevisions, and(eq(sectionRevisions.id, sections.currentPublishedRevisionId), published)).orderBy(asc(laws.title));
+  const rows = await getDatabase().selectDistinct({ id: laws.id, title: laws.title, shortTitle: laws.shortTitle, slug: laws.slug, description: laws.description, legalFamilyId: laws.legalFamilyId, instrumentType: laws.instrumentType }).from(laws).innerJoin(sections, eq(sections.lawId, laws.id)).innerJoin(sectionRevisions, and(eq(sectionRevisions.id, sections.currentPublishedRevisionId), published)).orderBy(asc(laws.title), asc(laws.id));
   return rows;
+}
+
+export async function listPublishedFamilyInstruments(familyId: string) {
+  return getDatabase()
+    .selectDistinct({ id: laws.id, title: laws.title, slug: laws.slug })
+    .from(laws)
+    .innerJoin(sections, eq(sections.lawId, laws.id))
+    .innerJoin(
+      sectionRevisions,
+      and(eq(sectionRevisions.id, sections.currentPublishedRevisionId), published),
+    )
+    .where(eq(laws.legalFamilyId, familyId))
+    .orderBy(asc(laws.title), asc(laws.id));
 }
 
 export async function getPublishedLawBySlug(slug: string) {
   const db = getDatabase();
   const [law] = await db.select().from(laws).where(eq(laws.slug, slug)).limit(1);
   if (!law) return null;
-  const chapterRows = await db.select().from(chapters).where(eq(chapters.lawId, law.id)).orderBy(asc(chapters.sortOrder));
-  const rows = await db.select({ section: sections }).from(sections).innerJoin(sectionRevisions, and(eq(sectionRevisions.id, sections.currentPublishedRevisionId), published)).where(eq(sections.lawId, law.id)).orderBy(asc(sections.sortOrder));
+  const chapterRows = await db.select().from(chapters).where(eq(chapters.lawId, law.id)).orderBy(asc(chapters.sortOrder), asc(chapters.createdAt), asc(chapters.id));
+  const rows = await db.select({ section: sections }).from(sections).innerJoin(sectionRevisions, and(eq(sectionRevisions.id, sections.currentPublishedRevisionId), published)).where(eq(sections.lawId, law.id)).orderBy(asc(sections.sortOrder), asc(sections.createdAt), asc(sections.id));
   if (!rows.length) return null;
   return { law, chapters: chapterRows.map((chapter) => ({ ...chapter, sections: rows.map((row) => row.section).filter((section) => section.chapterId === chapter.id) })) };
 }

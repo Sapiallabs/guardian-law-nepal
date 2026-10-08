@@ -5,7 +5,7 @@ import { getDatabase } from "@/db/client";
 import { chapters, laws, sectionRevisions, sections, users } from "@/db/schema";
 import { createChapter, createLaw, createSection, ensureEditableDraft, getCurrentPublishedRevision, getDraft, publishDraft, saveDraft } from "@/modules/legal/content";
 
-config({ path: ".env.local", override: true });
+config({ path: ".env.local", override: false });
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);

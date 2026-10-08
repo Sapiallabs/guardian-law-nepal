@@ -20,7 +20,7 @@ export function createAuthConfiguration({
   }
 
   return betterAuth({
-    appName: "Guardian Law Nepal",
+    appName: "Guardian Learning Hub",
     baseURL: environment.APP_URL,
     secret: environment.AUTH_SECRET,
     database: drizzleAdapter(getDatabase(), {

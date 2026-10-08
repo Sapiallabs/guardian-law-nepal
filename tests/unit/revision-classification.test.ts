@@ -10,8 +10,8 @@ describe("revision classification", () => {
     expect(resolveRevisionReason({ hasCurrentPublishedRevision: false, amendmentLinked: false })).toBe("INITIAL");
   });
 
-  it("requires a classification for later ordinary revisions", () => {
-    expect(() => resolveRevisionReason({ hasCurrentPublishedRevision: true, amendmentLinked: false })).toThrow("Choose whether");
+  it("treats later ordinary revisions as corrections", () => {
+    expect(resolveRevisionReason({ hasCurrentPublishedRevision: true, amendmentLinked: false })).toBe("CORRECTION");
     expect(resolveRevisionReason({ hasCurrentPublishedRevision: true, amendmentLinked: false, requestedReason: "CORRECTION" })).toBe("CORRECTION");
   });
 

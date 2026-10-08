@@ -39,7 +39,7 @@ export async function assignSingleRole(userId: string, roleKey: string) {
 export async function provisionInitialSuperAdmin() {
   const email = process.env.BOOTSTRAP_SUPER_ADMIN_EMAIL?.trim().toLowerCase();
   const password = process.env.BOOTSTRAP_SUPER_ADMIN_PASSWORD;
-  const name = process.env.BOOTSTRAP_SUPER_ADMIN_NAME?.trim() || "Guardian Law Administrator";
+  const name = process.env.BOOTSTRAP_SUPER_ADMIN_NAME?.trim() || "Guardian Learning Hub Administrator";
   if (!email && !password) return false;
   if (!email || !password) throw new Error("Set both BOOTSTRAP_SUPER_ADMIN_EMAIL and BOOTSTRAP_SUPER_ADMIN_PASSWORD.");
 

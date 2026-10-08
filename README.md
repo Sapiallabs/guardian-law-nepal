@@ -52,9 +52,13 @@ On macOS or Linux:
 Set either `DATABASE_URL=mysql://USERNAME:PASSWORD@HOST:3306/DATABASE` or the
 complete `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_NAME`, `DATABASE_USER`, and
 `DATABASE_PASSWORD` set shown in `.env.example`. `APP_URL` is the canonical
-local application URL. Set `AUTH_SECRET` to at least 32 random characters before
-starting the application. `DATABASE_POOL_LIMIT` defaults to 5 and must stay
-within the host's MySQL connection quota. To create the first Super Admin,
+local application URL. Set `AUTH_SECRET` to a generated, high-entropy value of
+at least 48 characters before starting the application. For example:
+
+    node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'))"
+
+`DATABASE_POOL_LIMIT` defaults to 5 and must stay within the host's MySQL
+connection quota. To create the first Super Admin,
 temporarily set all three `BOOTSTRAP_SUPER_ADMIN_*` variables in `.env.local`.
 
 ## Local MariaDB
@@ -210,23 +214,45 @@ Run database migrations only against the empty MariaDB test/staging database.
 The active baseline is a fresh-start schema; do not use archived database
 artifacts as a migration-test target.
 
-Run the Playwright smoke test:
+Run the authenticated Playwright regression suite:
 
     npx playwright install chromium
     npm run test:e2e
 
-The test command creates a production build before starting its temporary local
-test server.
+The test command creates a production build with a process-only generated auth
+secret, seeds three disposable role fixtures into a loopback database whose name
+includes `test`, starts the standalone server, and always removes those fixtures
+afterward. It never reads or changes a real user password.
 
 ## cPanel deployment and optional Docker build
 
 Production does not require Docker. cPanel must provide Node.js 20.19+ (24 LTS
-recommended), npm 10+, and MariaDB 10.6+ or MySQL 8.0.16+; configure its Node
-application to run `npm run start`, supply
-the `PORT`, and provide the required environment variables through the hosting
-panel. Keep source PDFs/uploads in persistent private storage outside the
-application release directory. Confirm the provider's Node proxy/Passenger
-startup model and MySQL connection quota before deployment.
+recommended), npm 10+, and MariaDB 10.6+ or MySQL 8.0.16+. Deploy the prepared
+standalone release rather than asking Passenger to run a development command:
+
+1. On a trusted build machine, configure the production environment values and
+   run `npm ci`, `npm run db:migrate`, and `npm run build`. Migrations must
+   finish before application traffic reaches the new release.
+2. Upload the repository's `app.js` and the complete generated
+   `.next/standalone/` directory to the cPanel application root. The build's
+   standalone preparation copies required static assets into that directory;
+   do not omit its nested `.next/static` files.
+3. In cPanel's **Setup Node.js App**, set the application root to that release
+   directory and the startup file to `app.js` (not `npm run start`). Set the
+   host-managed `PORT`; the wrapper loads `.next/standalone/server.js`.
+4. Set secrets in the cPanel environment interface, never in the uploaded
+   release: `DATABASE_URL` (or the complete `DATABASE_HOST`, `DATABASE_PORT`,
+   `DATABASE_NAME`, `DATABASE_USER`, and `DATABASE_PASSWORD` set), `APP_URL`
+   with the final HTTPS origin, `AUTH_SECRET` generated at 48+ high-entropy
+   characters, and a conservative `DATABASE_POOL_LIMIT`. Add bootstrap values
+   only for the one-time initial administrator setup, then remove them.
+5. Restart the Node application from cPanel and verify the HTTPS home page,
+   sign-in, and authenticated Library. Keep PDFs/uploads in persistent private
+   storage outside the application release directory, and confirm the hosting
+   provider's Node proxy/Passenger model and MySQL connection quota.
+
+Build and migration commands need the full trusted source checkout and database
+credentials; do not run them from the public standalone release directory.
 
 Docker remains an optional local or CI packaging path. The Dockerfile uses
 Next.js standalone output and runs as an unprivileged user:

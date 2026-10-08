@@ -9,7 +9,7 @@ import * as schema from "@/db/schema";
 import { permissions, rolePermissions, roles, userRoles, users } from "@/db/schema";
 import { ROLE_KEYS, permissionDefinitions, roleDefinitions, rolePermissionKeys } from "@/modules/auth/rbac";
 
-config({ path: ".env.local", override: true });
+config({ path: ".env.local", override: false });
 
 async function main() {
   const environment = getServerEnvironment();
@@ -18,7 +18,7 @@ async function main() {
   const client = await mysql.createConnection(environment.DATABASE_URL);
   const db = drizzle({ client, schema, mode: "default" });
   const provisioningAuth = betterAuth({
-    appName: "Guardian Law Nepal",
+    appName: "Guardian Learning Hub",
     baseURL: environment.APP_URL,
     secret: environment.AUTH_SECRET,
     database: drizzleAdapter(db, { provider: "mysql", schema }),
@@ -52,7 +52,7 @@ async function main() {
 
     const email = process.env.BOOTSTRAP_SUPER_ADMIN_EMAIL?.trim().toLowerCase();
     const password = process.env.BOOTSTRAP_SUPER_ADMIN_PASSWORD;
-    const name = process.env.BOOTSTRAP_SUPER_ADMIN_NAME?.trim() || "Guardian Law Administrator";
+    const name = process.env.BOOTSTRAP_SUPER_ADMIN_NAME?.trim() || "Guardian Learning Hub Administrator";
     let created = false;
     if (email || password) {
       if (!email || !password) throw new Error("Set both BOOTSTRAP_SUPER_ADMIN_EMAIL and BOOTSTRAP_SUPER_ADMIN_PASSWORD.");

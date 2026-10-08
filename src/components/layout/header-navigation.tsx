@@ -3,36 +3,47 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
+import { cn } from "@/lib/utils";
+
+import {
+  getVisibleHeaderNavigationItems,
+  isHeaderNavigationItemActive,
+} from "./navigation";
+
 type HeaderNavigationProps = {
+  className?: string;
+  linkClassName?: string;
   permissions: string[];
 };
 
-const items = [
-  { href: "/laws", label: "Library", permission: "law:read-published" },
-  { href: "/search", label: "Search", permission: "law:read-published" },
-  { href: "/dashboard", label: "Dashboard", permission: "law:read-published" },
-  { href: "/admin/users", label: "Users", permission: "users:manage" },
-  { href: "/admin/roles", label: "Roles", permission: "roles:manage" },
-  { href: "/admin/laws", label: "Start Drafting", permission: "laws:manage" },
-  { href: "/admin/families", label: "Legal Families", permission: "laws:manage" },
-] as const;
-
-export function HeaderNavigation({ permissions }: HeaderNavigationProps) {
+export function HeaderNavigation({
+  className,
+  linkClassName,
+  permissions,
+}: HeaderNavigationProps) {
   const pathname = usePathname();
 
-  return items
-    .filter((item) => permissions.includes(item.permission))
-    .map((item) => {
-      const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
-      return (
+  return (
+    <nav aria-label="Primary navigation" className={cn("flex items-center gap-1", className)}>
+      {getVisibleHeaderNavigationItems(permissions).map((item) => {
+        const active = isHeaderNavigationItemActive(pathname, item);
+        return (
         <Link
           aria-current={active ? "page" : undefined}
-          className={`rounded-md px-2 py-1 font-medium transition-colors ${active ? "bg-primary text-primary-foreground" : "text-primary hover:bg-muted"}`}
+          className={cn(
+            "inline-flex items-center rounded-md px-2.5 py-2 text-sm font-medium transition-colors",
+            active
+              ? "bg-primary text-primary-foreground"
+              : "text-primary hover:bg-muted",
+            linkClassName,
+          )}
           href={item.href}
           key={item.href}
         >
           {item.label}
         </Link>
       );
-    });
+      })}
+    </nav>
+  );
 }

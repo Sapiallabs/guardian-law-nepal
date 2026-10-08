@@ -1,11 +1,12 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, or, sql } from "drizzle-orm";
 import { getDatabase } from "@/db/client";
 import { getAffectedRows } from "@/db/write-result";
 import { amendmentActions, amendments, chapters, laws, sectionLinks, sectionRevisions, sections } from "@/db/schema";
 import { emptyDocument, extractPlainText } from "./rich-text";
 import { type AmendmentActionType } from "./amendment-actions";
+import { dedupeSectionLinkTargets } from "./section-links";
 
 export { actionTypes } from "./amendment-actions";
 const legalDateOrder = [asc(amendments.effectiveDate), asc(amendments.gazettePublicationDate), asc(amendments.publicationDate), asc(amendments.title), asc(amendments.id)];
@@ -106,35 +107,131 @@ export async function publishAmendment(input: { lawId: string; amendmentId: stri
     }
     const published = await tx.update(amendments).set({ status: "PUBLISHED", publishedBy: input.userId, publishedAt: now, updatedBy: input.userId, updatedAt: now }).where(and(eq(amendments.id, amendment.id), eq(amendments.status, "DRAFT")));
     if (getAffectedRows(published) !== 1) throw new Error("Draft amendment was not found.");
+    await tx.update(laws).set({ status: "PUBLISHED", updatedBy: input.userId, updatedAt: now }).where(eq(laws.id, input.lawId));
     return amendment.id;
   });
 }
 
 export async function getSectionAmendmentReferences(lawId: string, sectionId: string, revisionId: string) { const catalogue = await listPublishedAmendments(lawId); const serialById = new Map(catalogue.map((amendment) => [amendment.id, amendment.serial])); const rows = await getDatabase().select({ action: amendmentActions, amendment: amendments }).from(amendmentActions).innerJoin(amendments, eq(amendmentActions.amendmentId, amendments.id)).where(and(eq(amendmentActions.sectionId, sectionId), eq(amendmentActions.resultingRevisionId, revisionId), eq(amendments.status, "PUBLISHED"))); return rows.map(({ action, amendment }) => ({ amendment, action, serial: serialById.get(amendment.id)! })); }
-export async function listSectionLinks(sectionId: string) { return getDatabase().select({ link: sectionLinks, target: sections, targetLaw: laws }).from(sectionLinks).innerJoin(sections, eq(sectionLinks.targetSectionId, sections.id)).innerJoin(laws, eq(sections.lawId, laws.id)).where(eq(sectionLinks.sourceSectionId, sectionId)).orderBy(asc(sectionLinks.displayOrder), asc(sectionLinks.createdAt)); }
+
+const linkTouchesSection = (sectionId: string) =>
+  or(
+    eq(sectionLinks.sourceSectionId, sectionId),
+    eq(sectionLinks.targetSectionId, sectionId),
+  );
+
+const linkedSectionJoin = (sectionId: string) =>
+  or(
+    and(
+      eq(sectionLinks.sourceSectionId, sectionId),
+      eq(sections.id, sectionLinks.targetSectionId),
+    ),
+    and(
+      eq(sectionLinks.targetSectionId, sectionId),
+      eq(sections.id, sectionLinks.sourceSectionId),
+    ),
+  );
+
+export async function listSectionLinks(sectionId: string) {
+  const rows = await getDatabase()
+    .select({ link: sectionLinks, target: sections, targetLaw: laws })
+    .from(sectionLinks)
+    .innerJoin(sections, linkedSectionJoin(sectionId))
+    .innerJoin(laws, eq(sections.lawId, laws.id))
+    .where(linkTouchesSection(sectionId))
+    .orderBy(asc(sectionLinks.displayOrder), asc(sectionLinks.createdAt));
+  return dedupeSectionLinkTargets(rows);
+}
+
+export async function listPublishedSectionLinks(sectionId: string) {
+  const rows = await getDatabase()
+    .select({ link: sectionLinks, target: sections, targetLaw: laws })
+    .from(sectionLinks)
+    .innerJoin(sections, linkedSectionJoin(sectionId))
+    .innerJoin(laws, eq(sections.lawId, laws.id))
+    .innerJoin(
+      sectionRevisions,
+      and(
+        eq(sectionRevisions.id, sections.currentPublishedRevisionId),
+        eq(sectionRevisions.status, "PUBLISHED"),
+      ),
+    )
+    .where(linkTouchesSection(sectionId))
+    .orderBy(asc(sectionLinks.displayOrder), asc(sectionLinks.createdAt));
+  return dedupeSectionLinkTargets(rows);
+}
+
 export async function listLinkableSections(sourceSectionId: string) { return getDatabase().select({ section: sections, law: laws }).from(sections).innerJoin(laws, eq(sections.lawId, laws.id)).where(sql`${sections.id} <> ${sourceSectionId}`).orderBy(asc(laws.title), asc(sections.sortOrder), asc(sections.createdAt)); }
-export async function createSectionLink(input: { sourceSectionId: string; targetSectionId: string; linkText: string; relationshipType?: string; editorDescription?: string; displayOrder?: number; userId: string }) {
+export async function createSectionLink(input: { sourceSectionId: string; targetSectionId: string; linkText: string; editorDescription?: string; displayOrder?: number; userId: string }) {
   if (input.sourceSectionId === input.targetSectionId) throw new Error("A section cannot link to itself.");
   const db = getDatabase();
-  await db.insert(sectionLinks).values({ id: randomUUID(), sourceSectionId: input.sourceSectionId, targetSectionId: input.targetSectionId, linkText: input.linkText, relationshipType: input.relationshipType || "RELATED", editorDescription: input.editorDescription || null, displayOrder: input.displayOrder || 0, createdBy: input.userId }).onDuplicateKeyUpdate({ set: { id: sql`id` } });
-  const [link] = await db.select().from(sectionLinks).where(and(eq(sectionLinks.sourceSectionId, input.sourceSectionId), eq(sectionLinks.targetSectionId, input.targetSectionId))).limit(1);
-  if (!link) throw new Error("Section link could not be created.");
-  return link;
+  const [sourceSectionId, targetSectionId] = input.sourceSectionId < input.targetSectionId
+    ? [input.sourceSectionId, input.targetSectionId]
+    : [input.targetSectionId, input.sourceSectionId];
+
+  return db.transaction(async (tx) => {
+    // Every create locks the same two stable identities in the same order. This
+    // makes the undirected duplicate check safe when two editors submit opposite
+    // directions at the same time, while the directional index remains useful.
+    await tx.execute(sql`select id from sections where id in (${sourceSectionId}, ${targetSectionId}) order by id for update`);
+    const [duplicate] = await tx
+      .select({ id: sectionLinks.id })
+      .from(sectionLinks)
+      .where(
+        or(
+          and(
+            eq(sectionLinks.sourceSectionId, input.sourceSectionId),
+            eq(sectionLinks.targetSectionId, input.targetSectionId),
+          ),
+          and(
+            eq(sectionLinks.sourceSectionId, input.targetSectionId),
+            eq(sectionLinks.targetSectionId, input.sourceSectionId),
+          ),
+        ),
+      )
+      .limit(1);
+    if (duplicate) throw new Error("These provisions are already linked.");
+
+    const id = randomUUID();
+    await tx.insert(sectionLinks).values({
+      id,
+      sourceSectionId,
+      targetSectionId,
+      relationshipType: "SEE_ALSO",
+      linkText: input.linkText.trim(),
+      editorDescription: input.editorDescription?.trim() || null,
+      displayOrder: input.displayOrder ?? 0,
+      createdBy: input.userId,
+    });
+    const [link] = await tx
+      .select()
+      .from(sectionLinks)
+      .where(eq(sectionLinks.id, id))
+      .limit(1);
+    if (!link) throw new Error("Section link could not be created.");
+    return link;
+  });
 }
-export async function updateSectionLink(input: { id: string; sourceSectionId: string; linkText: string; relationshipType: string; editorDescription?: string; displayOrder: number }) {
+export async function updateSectionLink(input: { id: string; sourceSectionId: string; linkText: string; editorDescription?: string }) {
   const db = getDatabase();
-  const [existing] = await db.select({ id: sectionLinks.id }).from(sectionLinks).where(and(eq(sectionLinks.id, input.id), eq(sectionLinks.sourceSectionId, input.sourceSectionId))).limit(1);
+  const ownership = and(eq(sectionLinks.id, input.id), linkTouchesSection(input.sourceSectionId));
+  const [existing] = await db.select({ id: sectionLinks.id, sourceSectionId: sectionLinks.sourceSectionId, targetSectionId: sectionLinks.targetSectionId }).from(sectionLinks).where(ownership).limit(1);
   if (!existing) throw new Error("Section link was not found.");
-  const updated = await db.update(sectionLinks).set({ linkText: input.linkText, relationshipType: input.relationshipType, editorDescription: input.editorDescription || null, displayOrder: input.displayOrder, updatedAt: new Date() }).where(and(eq(sectionLinks.id, input.id), eq(sectionLinks.sourceSectionId, input.sourceSectionId)));
-  if (getAffectedRows(updated) !== 1) throw new Error("Section link was not found.");
-  const [link] = await db.select().from(sectionLinks).where(and(eq(sectionLinks.id, input.id), eq(sectionLinks.sourceSectionId, input.sourceSectionId))).limit(1);
+  const reciprocalPair = or(
+    and(eq(sectionLinks.sourceSectionId, existing.sourceSectionId), eq(sectionLinks.targetSectionId, existing.targetSectionId)),
+    and(eq(sectionLinks.sourceSectionId, existing.targetSectionId), eq(sectionLinks.targetSectionId, existing.sourceSectionId)),
+  );
+  const updated = await db.update(sectionLinks).set({ linkText: input.linkText.trim(), editorDescription: input.editorDescription?.trim() || null, updatedAt: new Date() }).where(reciprocalPair);
+  if (getAffectedRows(updated) < 1) throw new Error("Section link was not found.");
+  const [link] = await db.select().from(sectionLinks).where(eq(sectionLinks.id, input.id)).limit(1);
   if (!link) throw new Error("Section link was not found.");
   return link;
 }
 export async function removeSectionLink(id: string, sourceSectionId: string) {
   const db = getDatabase();
-  const [existing] = await db.select({ id: sectionLinks.id }).from(sectionLinks).where(and(eq(sectionLinks.id, id), eq(sectionLinks.sourceSectionId, sourceSectionId))).limit(1);
+  const ownership = and(eq(sectionLinks.id, id), linkTouchesSection(sourceSectionId));
+  const [existing] = await db.select({ id: sectionLinks.id, sourceSectionId: sectionLinks.sourceSectionId, targetSectionId: sectionLinks.targetSectionId }).from(sectionLinks).where(ownership).limit(1);
   if (!existing) throw new Error("Section link was not found.");
-  const deleted = await db.delete(sectionLinks).where(and(eq(sectionLinks.id, id), eq(sectionLinks.sourceSectionId, sourceSectionId)));
-  if (getAffectedRows(deleted) !== 1) throw new Error("Section link was not found.");
+  const deleted = await db.delete(sectionLinks).where(or(and(eq(sectionLinks.sourceSectionId, existing.sourceSectionId), eq(sectionLinks.targetSectionId, existing.targetSectionId)), and(eq(sectionLinks.sourceSectionId, existing.targetSectionId), eq(sectionLinks.targetSectionId, existing.sourceSectionId))));
+  if (getAffectedRows(deleted) < 1) throw new Error("Section link was not found.");
 }

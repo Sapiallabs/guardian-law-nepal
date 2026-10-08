@@ -8,6 +8,34 @@
       "when": 1788070450543,
       "tag": "0000_mysql_baseline",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "5",
+      "when": 1788694790793,
+      "tag": "0001_section-reorder-audit-events",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "5",
+      "when": 1788708605188,
+      "tag": "0002_section-reorder-actor-attribution",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "5",
+      "when": 1790483522046,
+      "tag": "0003_magical_vivisector",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "5",
+      "when": 1790518803133,
+      "tag": "0004_audit-event-schema-alignment",
+      "breakpoints": true
     }
   ]
 }

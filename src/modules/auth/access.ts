@@ -6,6 +6,7 @@ import { getDatabase } from "@/db/client";
 import { permissions, rolePermissions, roles, userRoles } from "@/db/schema";
 import { auth } from "./auth";
 import { accessStatus, type PermissionKey, type RoleKey } from "./rbac";
+import { hasSuperAdminRole } from "./user-deletion-policy";
 
 export type Principal = {
   id: string;
@@ -59,4 +60,15 @@ export async function requirePagePermission(permission: PermissionKey) {
   if (result.kind === "unauthenticated") redirect("/login");
   if (result.kind === "forbidden") redirect("/unauthorized");
   return result.principal;
+}
+
+/**
+ * User deletion is intentionally stricter than the user-management page.
+ * The role is read from the current database-backed principal, never trusted
+ * from the client or inferred from a rendered control.
+ */
+export async function requireSuperAdmin() {
+  const principal = await requirePagePermission("users:manage");
+  if (!hasSuperAdminRole(principal.roles)) redirect("/unauthorized");
+  return principal;
 }
