@@ -9,6 +9,14 @@ import {
   annotations,
   bookmarks,
   chapters,
+  communityActivity,
+  communityAnswerHelpfulVotes,
+  communityAnswers,
+  communityCitations,
+  communityQuestionFollows,
+  communityQuestionTags,
+  communityQuestions,
+  communityReplies,
   editorNotes,
   legalFamilies,
   laws,
@@ -87,6 +95,33 @@ async function cleanupFixture() {
     .from(users)
     .where(inArray(users.email, fixtureEmails));
   const userIds = fixtureUsers.map((user) => user.id);
+  const fixtureQuestions = userIds.length
+    ? await db
+      .select({ id: communityQuestions.id })
+      .from(communityQuestions)
+      .where(inArray(communityQuestions.authorId, userIds))
+    : [];
+  const questionIds = fixtureQuestions.map((question) => question.id);
+  const fixtureAnswers = userIds.length || questionIds.length
+    ? await db
+      .select({ id: communityAnswers.id })
+      .from(communityAnswers)
+      .where(or(
+        userIds.length ? inArray(communityAnswers.authorId, userIds) : undefined,
+        questionIds.length ? inArray(communityAnswers.questionId, questionIds) : undefined,
+      ))
+    : [];
+  const answerIds = fixtureAnswers.map((answer) => answer.id);
+  const fixtureReplies = userIds.length || answerIds.length
+    ? await db
+      .select({ id: communityReplies.id })
+      .from(communityReplies)
+      .where(or(
+        userIds.length ? inArray(communityReplies.authorId, userIds) : undefined,
+        answerIds.length ? inArray(communityReplies.answerId, answerIds) : undefined,
+      ))
+    : [];
+  const replyIds = fixtureReplies.map((reply) => reply.id);
   const fixtureLaws = await db
     .select({ id: laws.id })
     .from(laws)
@@ -106,6 +141,29 @@ async function cleanupFixture() {
       .where(inArray(amendments.lawId, lawIds))
     : [];
   const amendmentIds = fixtureAmendments.map((amendment) => amendment.id);
+
+  if (replyIds.length || answerIds.length || questionIds.length) {
+    await db.delete(communityCitations).where(or(
+      replyIds.length ? inArray(communityCitations.replyId, replyIds) : undefined,
+      answerIds.length ? inArray(communityCitations.answerId, answerIds) : undefined,
+      questionIds.length ? inArray(communityCitations.questionId, questionIds) : undefined,
+    ));
+  }
+  if (replyIds.length) {
+    await db.delete(communityReplies).where(inArray(communityReplies.id, replyIds));
+  }
+  if (answerIds.length) {
+    await db.delete(communityAnswerHelpfulVotes).where(inArray(communityAnswerHelpfulVotes.answerId, answerIds));
+    await db.delete(communityAnswers).where(inArray(communityAnswers.id, answerIds));
+  }
+  if (questionIds.length) {
+    await db.delete(communityQuestionFollows).where(inArray(communityQuestionFollows.questionId, questionIds));
+    await db.delete(communityQuestionTags).where(inArray(communityQuestionTags.questionId, questionIds));
+    await db.delete(communityQuestions).where(inArray(communityQuestions.id, questionIds));
+  }
+  if (userIds.length) {
+    await db.delete(communityActivity).where(inArray(communityActivity.actorId, userIds));
+  }
 
   if (userIds.length) {
     await db

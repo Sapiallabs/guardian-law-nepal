@@ -45,4 +45,5 @@ next-env.d.ts
 
 # local/runtime files
 *.log
-guardian-law-nepal-cpanel-runtime/
+guardian-law-nepal-cpanel-runtime//backup/
+/release/

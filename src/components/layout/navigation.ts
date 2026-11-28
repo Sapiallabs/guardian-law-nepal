@@ -4,13 +4,14 @@ export type HeaderNavigationItem = {
   activePaths?: readonly string[];
   href: string;
   label: string;
-  permission: PermissionKey;
+  permission?: PermissionKey;
+  requiresAuthentication?: boolean;
 };
 
 export const headerNavigationItems: readonly HeaderNavigationItem[] = [
-  { href: "/laws", label: "Library", permission: "law:read-published" },
-  { href: "/search", label: "Search", permission: "law:read-published" },
-  { href: "/dashboard", label: "Dashboard", permission: "law:read-published" },
+  { href: "/laws", label: "Library" },
+  { href: "/community", label: "Community" },
+  { href: "/my-community", label: "My Community", requiresAuthentication: true },
   { href: "/admin/users", label: "Users", permission: "users:manage" },
   { href: "/admin/roles", label: "Roles", permission: "roles:manage" },
   {
@@ -23,9 +24,11 @@ export const headerNavigationItems: readonly HeaderNavigationItem[] = [
 
 export function getVisibleHeaderNavigationItems(
   permissions: readonly string[],
+  isAuthenticated = false,
 ) {
   return headerNavigationItems.filter((item) =>
-    permissions.includes(item.permission),
+    (!item.requiresAuthentication || isAuthenticated) &&
+    (!item.permission || permissions.includes(item.permission)),
   );
 }
 

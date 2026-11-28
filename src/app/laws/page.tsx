@@ -6,13 +6,11 @@ import {
 } from "@/components/legal/legal-family-accordion";
 import { Container } from "@/components/layout/container";
 import { PageHeader } from "@/components/layout/page-header";
-import { requirePagePermission } from "@/modules/auth/access";
 import { groupLegalFamilyInstruments } from "@/modules/legal/family-grouping";
 import { listLegalFamilies } from "@/modules/legal/families";
 import { getPublishedLaws } from "@/modules/legal/reader";
 
 export default async function LawsPage() {
-  await requirePagePermission("law:read-published");
   const [families, instruments] = await Promise.all([
     listLegalFamilies(),
     getPublishedLaws(),

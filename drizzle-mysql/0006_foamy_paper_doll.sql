@@ -1,0 +1,1 @@
+ALTER TABLE `community_questions` MODIFY COLUMN `category_id` varchar(36);

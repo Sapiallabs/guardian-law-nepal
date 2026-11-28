@@ -14,6 +14,9 @@ export const PERMISSION_KEYS = {
   manageAmendments: "amendments:manage",
   manageSectionLinks: "section-links:manage",
   manageEditorNotes: "editor-notes:manage",
+  manageCommunityProfiles: "community:manage-profiles",
+  manageCommunityReferences: "community:manage-reference-documents",
+  moderateCommunity: "community:moderate",
 } as const;
 
 export type RoleKey = (typeof ROLE_KEYS)[keyof typeof ROLE_KEYS];
@@ -43,6 +46,9 @@ export const permissionDefinitions = [
   { key: PERMISSION_KEYS.manageAmendments, name: "Manage amendments", description: "Create and manage amendment records and actions." },
   { key: PERMISSION_KEYS.manageSectionLinks, name: "Manage section links", description: "Create and remove related-section links." },
   { key: PERMISSION_KEYS.manageEditorNotes, name: "Manage Editor's Notes", description: "Create, edit, publish, and remove public editorial notes." },
+  { key: PERMISSION_KEYS.manageCommunityProfiles, name: "Manage Community profiles", description: "Verify professional profiles and manage expertise badges." },
+  { key: PERMISSION_KEYS.manageCommunityReferences, name: "Manage Reference Documents", description: "Register, update, and publish official Community reference documents." },
+  { key: PERMISSION_KEYS.moderateCommunity, name: "Moderate Community", description: "Review reports and hide or restore Community content." },
   { key: PERMISSION_KEYS.publishLaws, name: "Publish legal revisions", description: "Publish a draft revision and set the current legal-text pointer." },
   { key: PERMISSION_KEYS.manageLaws, name: "Manage legal drafts", description: "Create and edit Acts, chapters, sections, and draft revisions." },
   {

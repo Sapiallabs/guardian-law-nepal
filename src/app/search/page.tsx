@@ -9,7 +9,6 @@ import {
 import { SearchResultSnippet } from "@/components/legal/search-result-snippet";
 import { Container } from "@/components/layout/container";
 import { PageHeader } from "@/components/layout/page-header";
-import { requirePagePermission } from "@/modules/auth/access";
 import {
   listSearchablePublishedLaws,
   searchPublishedLaw,
@@ -39,7 +38,6 @@ function getCanonicalSearchHref(query: string, familySlug: string) {
 }
 
 export default async function SearchPage({ searchParams }: PageProps<"/search">) {
-  await requirePagePermission("law:read-published");
   const query = await searchParams;
   const q = getSearchParameter(query.q);
   const familySlug = getSearchParameter(query.family).toLowerCase();

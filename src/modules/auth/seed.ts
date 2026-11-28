@@ -1,6 +1,6 @@
 import { eq, sql } from "drizzle-orm";
 import { getDatabase } from "@/db/client";
-import { permissions, rolePermissions, roles, userRoles, users } from "@/db/schema";
+import { communityCategories, permissions, rolePermissions, roles, userRoles, users } from "@/db/schema";
 import { provisioningAuth } from "./auth";
 import { ROLE_KEYS, permissionDefinitions, roleDefinitions, rolePermissionKeys } from "./rbac";
 
@@ -24,6 +24,14 @@ export async function seedRolesAndPermissions() {
     });
   });
   if (mappings.length) await db.insert(rolePermissions).values(mappings).onDuplicateKeyUpdate({ set: { roleId: sql`role_id` } });
+  await db.insert(communityCategories).values([
+    { name: "Company Law", slug: "company-law", description: "Companies, directors, governance, and corporate compliance.", sortOrder: 10 },
+    { name: "Tax", slug: "tax", description: "Income tax, VAT, customs, and tax procedure.", sortOrder: 20 },
+    { name: "Banking & Finance", slug: "banking-finance", description: "Banking, NRB directions, lending, and financial compliance.", sortOrder: 30 },
+    { name: "Audit & Accounting", slug: "audit-accounting", description: "Audit practice, accounting standards, and professional reporting.", sortOrder: 40 },
+    { name: "Employment & Labour", slug: "employment-labour", description: "Employment, labour, and workplace compliance.", sortOrder: 50 },
+    { name: "General Practice", slug: "general-practice", description: "Other practical Nepalese legal questions.", sortOrder: 90 },
+  ]).onDuplicateKeyUpdate({ set: { slug: sql`slug` } });
 }
 
 export async function assignSingleRole(userId: string, roleKey: string) {

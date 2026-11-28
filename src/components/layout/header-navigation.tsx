@@ -12,12 +12,14 @@ import {
 
 type HeaderNavigationProps = {
   className?: string;
+  isAuthenticated: boolean;
   linkClassName?: string;
   permissions: string[];
 };
 
 export function HeaderNavigation({
   className,
+  isAuthenticated,
   linkClassName,
   permissions,
 }: HeaderNavigationProps) {
@@ -25,7 +27,7 @@ export function HeaderNavigation({
 
   return (
     <nav aria-label="Primary navigation" className={cn("flex items-center gap-1", className)}>
-      {getVisibleHeaderNavigationItems(permissions).map((item) => {
+      {getVisibleHeaderNavigationItems(permissions, isAuthenticated).map((item) => {
         const active = isHeaderNavigationItemActive(pathname, item);
         return (
         <Link

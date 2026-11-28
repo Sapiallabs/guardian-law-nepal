@@ -3,9 +3,12 @@ import { notFound } from "next/navigation";
 
 import { toggleBookmarkAction } from "@/app/laws/actions";
 import { InteractiveReader } from "@/components/legal/interactive-reader";
+import { ReaderContent } from "@/components/legal/reader-content";
 import { PreviousAnnotationsNotice } from "@/components/legal/previous-annotations-notice";
 import { RelatedProvisionsPanel } from "@/components/legal/related-provisions-panel";
-import { requirePagePermission } from "@/modules/auth/access";
+import { RelatedCommunityPanel } from "@/components/legal/related-community-panel";
+import { getCurrentPrincipal } from "@/modules/auth/access";
+import { listCommunityQuestionsForSection } from "@/modules/community/community";
 import { getSectionAmendmentReferences, listPublishedSectionLinks } from "@/modules/legal/amendments";
 import { listPublishedEditorNotes } from "@/modules/legal/editor-notes";
 import { getPreviousPublishedRevision, getPublishedSection } from "@/modules/legal/reader";
@@ -25,7 +28,7 @@ export default async function SectionPage({
   params,
   searchParams,
 }: PageProps<"/laws/[lawSlug]/sections/[sectionId]">) {
-  const principal = await requirePagePermission("law:read-published");
+  const principal = await getCurrentPrincipal();
   const { lawSlug, sectionId } = await params;
   const query = await searchParams;
   const rawSearch = getSearchParameter(query.search);
@@ -53,15 +56,16 @@ export default async function SectionPage({
   const data = await getPublishedSection(lawSlug, sectionId);
   if (!data) notFound();
 
-  await recordRecentView(principal.id, data.section.id, data.revision.id);
-  const [annotations, bookmarked, links, amendmentReferences, previousRevision, editorNotes, previousAnnotations] = await Promise.all([
-    getUserAnnotationsForRevision(principal.id, data.revision.id),
-    isBookmarked(principal.id, data.section.id),
+  if (principal) await recordRecentView(principal.id, data.section.id, data.revision.id);
+  const [annotations, bookmarked, links, amendmentReferences, previousRevision, editorNotes, previousAnnotations, communityQuestions] = await Promise.all([
+    principal ? getUserAnnotationsForRevision(principal.id, data.revision.id) : Promise.resolve([]),
+    principal ? isBookmarked(principal.id, data.section.id) : Promise.resolve(false),
     listPublishedSectionLinks(sectionId),
     getSectionAmendmentReferences(data.law.id, sectionId, data.revision.id),
     data.section.status === "REPEALED" ? getPreviousPublishedRevision(sectionId, data.revision.id) : Promise.resolve(null),
     listPublishedEditorNotes(sectionId, data.revision.id),
-    getUserPreviousAnnotationsForSection(principal.id, sectionId, data.revision.id),
+    principal ? getUserPreviousAnnotationsForSection(principal.id, sectionId, data.revision.id) : Promise.resolve([]),
+    listCommunityQuestionsForSection(sectionId),
   ]);
   const returnTo = `/laws/${lawSlug}/sections/${sectionId}`;
   const repealReference = amendmentReferences.find((reference) => reference.action.actionType === "REPEAL") || amendmentReferences[0];
@@ -82,19 +86,19 @@ export default async function SectionPage({
             {data.section.status === "REPEALED" ? "REPEALED" : "ACTIVE"}
           </p>
         </div>
-        <form action={toggleBookmarkAction}>
+        {principal ? <form action={toggleBookmarkAction}>
           <input name="sectionId" type="hidden" value={sectionId} />
           <input name="returnTo" type="hidden" value={returnTo} />
           <button className="rounded border px-3 py-2 text-sm">
             {bookmarked ? "Remove bookmark" : "Bookmark"}
           </button>
-        </form>
+        </form> : <Link className="rounded border px-3 py-2 text-sm text-primary" href="/login">Sign in for bookmarks & notes</Link>}
       </div>
 
-      <div className="mt-8 xl:grid xl:grid-cols-[minmax(0,1fr)_18rem] xl:items-start xl:gap-6">
+      <div className="reader-content-layout mt-8" data-reader-columns>
         <div className="min-w-0">
           {previousAnnotations.length ? <PreviousAnnotationsNotice annotationCount={previousAnnotations.length} currentRevisionId={data.revision.id} reviewHref={`${returnTo}/revisions/${previousAnnotations[0].revisionId}`} sectionId={sectionId} /> : null}
-          {data.section.status === "REPEALED" ? <section className="rounded-xl border border-destructive/30 bg-card p-5 sm:p-7"><p className="text-sm font-semibold text-destructive">REPEALED</p><h2 className="mt-2 text-xl font-semibold">This section is not current law.</h2><p className="mt-2 text-muted-foreground">{repealReference ? `This section was repealed by ${repealReference.amendment.shortDisplayTitle || repealReference.amendment.title}${repealReference.amendment.amendmentYear ? `, ${repealReference.amendment.amendmentYear}` : ""}.` : "This section was repealed by a published legal amendment."}{repealReference?.amendment.effectiveDate ? ` Effective from: ${repealReference.amendment.effectiveDate.toLocaleDateString()}.` : ""}</p><div className="mt-5 flex flex-wrap gap-3">{previousRevision ? <Link className="rounded border px-3 py-2 text-primary" href={`${returnTo}/revisions/${previousRevision.id}`}>View previous text</Link> : null}</div></section> : <InteractiveReader
+          {data.section.status === "REPEALED" ? <section className="rounded-xl border border-destructive/30 bg-card p-5 sm:p-7"><p className="text-sm font-semibold text-destructive">REPEALED</p><h2 className="mt-2 text-xl font-semibold">This section is not current law.</h2><p className="mt-2 text-muted-foreground">{repealReference ? `This section was repealed by ${repealReference.amendment.shortDisplayTitle || repealReference.amendment.title}${repealReference.amendment.amendmentYear ? `, ${repealReference.amendment.amendmentYear}` : ""}.` : "This section was repealed by a published legal amendment."}{repealReference?.amendment.effectiveDate ? ` Effective from: ${repealReference.amendment.effectiveDate.toLocaleDateString()}.` : ""}</p><div className="mt-5 flex flex-wrap gap-3">{previousRevision ? <Link className="rounded border px-3 py-2 text-primary" href={`${returnTo}/revisions/${previousRevision.id}`}>View previous text</Link> : null}</div></section> : principal ? <InteractiveReader
           annotations={annotations.map((annotation) => ({
             id: annotation.id,
             selectedText: annotation.selectedText,
@@ -107,9 +111,12 @@ export default async function SectionPage({
           searchContext={searchContext}
           sectionId={sectionId}
           sectionLabel={data.section.sectionNumber.replace(/^section\s*/i, "")}
-          />}
+          /> : <ReaderContent annotations={[]} content={data.revision.contentJson} sectionId={sectionId} />}
         </div>
-        <RelatedProvisionsPanel links={links} />
+        <aside className="law-reader-sidebar rounded-xl border bg-card p-5 xl:sticky xl:top-20 xl:self-start">
+          <RelatedProvisionsPanel links={links} />
+          <RelatedCommunityPanel questions={communityQuestions} sectionId={sectionId} />
+        </aside>
       </div>
       <section className="mt-8 rounded-xl border border-primary/20 bg-primary/5 p-5">
         <h2 className="font-semibold">Editor&apos;s Notes</h2>

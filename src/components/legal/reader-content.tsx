@@ -7,6 +7,10 @@ import {
   citationTargetId,
   collectAmendmentCitations,
 } from "@/modules/legal/citations";
+import {
+  normalizedParagraphIndent,
+  PARAGRAPH_INDENT_WIDTH_EM,
+} from "@/modules/legal/paragraph-indentation";
 import type { SearchTextMatch } from "@/modules/legal/search-presentation";
 import {
   getReaderCitationNumbers,
@@ -304,7 +308,7 @@ export function ReaderContent({
   return (
     <div>
       <article
-        className="text-[1.05rem]"
+        className="max-w-[78ch] text-[1.05rem]"
         id="legal-reader-content"
         onDoubleClick={captureAfterSelection}
         onKeyUp={captureAfterSelection}
@@ -361,12 +365,12 @@ function isTableCell(node: RichNode) {
 }
 
 function paragraphStyle(attrs: RichNode["attrs"]): CSSProperties | undefined {
-  const indent = typeof attrs?.indent === "number" ? attrs.indent : 0;
+  const indent = normalizedParagraphIndent(attrs?.indent);
   const textAlign = attrs?.textAlign;
   const style: CSSProperties = {};
 
   if (Number.isInteger(indent) && indent > 0) {
-    style.marginLeft = `${Math.min(indent, 5) * 2}em`;
+    style.marginLeft = `${indent * PARAGRAPH_INDENT_WIDTH_EM}em`;
   }
   if (textAlign === "center" || textAlign === "right") {
     style.textAlign = textAlign;

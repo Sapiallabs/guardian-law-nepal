@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Editor } from "@tiptap/core";
 import { EditorContent, useEditor, type JSONContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
@@ -9,6 +9,7 @@ import Underline from "@tiptap/extension-underline";
 
 import {
   AmendmentCitationNode,
+  outdentIndentedParagraphAtStart,
   ParagraphFormatting,
   Superscript,
 } from "./citation-editor-extension";
@@ -92,6 +93,7 @@ export function DraftEditor({
   const [citationDialog, setCitationDialog] = useState<CitationDialog | null>(null);
   const [citationDescription, setCitationDescription] = useState("");
   const [, setToolbarRevision] = useState(0);
+  const editorContainerRef = useRef<HTMLDivElement>(null);
 
   const syncEditorState = (currentEditor: Editor) => {
     setIsInTable(currentEditor.isActive("table"));
@@ -119,6 +121,21 @@ export function DraftEditor({
       }),
     ],
     content,
+    editorProps: {
+      attributes: {
+        "aria-describedby": "legal-editor-shortcuts",
+        "aria-label": "Legal text editor",
+        "aria-multiline": "true",
+        role: "textbox",
+      },
+      handleKeyDown: (view, event) => {
+        if (event.key !== "Backspace") return false;
+
+        const handled = outdentIndentedParagraphAtStart(view.state, view.dispatch);
+        if (handled) event.preventDefault();
+        return handled;
+      },
+    },
     onSelectionUpdate: ({ editor: currentEditor }) => {
       syncEditorState(currentEditor);
     },
@@ -210,8 +227,38 @@ export function DraftEditor({
     return chain.setParagraph().run();
   };
 
+  const moveFocusAfterEditor = () => {
+    const container = editorContainerRef.current;
+    if (!container) return;
+
+    const focusable = Array.from(
+      document.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      ),
+    );
+    const next = focusable.find((element) => {
+      if (container.contains(element)) return false;
+      const position = container.compareDocumentPosition(element);
+      return Boolean(position & Node.DOCUMENT_POSITION_FOLLOWING);
+    });
+
+    if (next) next.focus();
+  };
+
   return (
-    <div className="rounded border">
+    <div className="rounded border" onKeyDownCapture={(event) => {
+      const target = event.target as HTMLElement;
+      if (
+        target.isContentEditable &&
+        event.ctrlKey &&
+        !event.altKey &&
+        !event.metaKey &&
+        event.key.toLowerCase() === "m"
+      ) {
+        event.preventDefault();
+        moveFocusAfterEditor();
+      }
+    }} ref={editorContainerRef}>
       <input name={name} type="hidden" value={json} />
       <div aria-label="Legal text formatting" className="flex flex-wrap items-center gap-1 border-b p-2" role="toolbar">
         {showBlockTypeSelector ? (
@@ -234,8 +281,8 @@ export function DraftEditor({
         <ToolbarButton active={editor.isActive("underline")} label="Underline" onClick={() => editor.chain().focus().toggleUnderline().run()}><span aria-hidden="true" className="underline">U</span></ToolbarButton>
         <ToolbarButton active={editor.isActive("bulletList")} label="Bulleted list" onClick={() => editor.chain().focus().toggleBulletList().run()}><span aria-hidden="true">•≡</span></ToolbarButton>
         <ToolbarButton active={editor.isActive("orderedList")} label="Numbered list" onClick={() => editor.chain().focus().toggleOrderedList().run()}><span aria-hidden="true">1≡</span></ToolbarButton>
-        <ToolbarButton label="Decrease indent" onClick={() => editor.chain().focus().decreaseIndent().run()}><span aria-hidden="true">←≡</span></ToolbarButton>
-        <ToolbarButton label="Increase indent" onClick={() => editor.chain().focus().increaseIndent().run()}><span aria-hidden="true">≡→</span></ToolbarButton>
+        <ToolbarButton disabled={!editor.can().decreaseIndent()} label="Decrease indent (Shift+Tab)" onClick={() => editor.chain().focus().decreaseIndent().run()}><span aria-hidden="true">←≡</span></ToolbarButton>
+        <ToolbarButton disabled={!editor.can().increaseIndent()} label="Increase indent (Tab)" onClick={() => editor.chain().focus().increaseIndent().run()}><span aria-hidden="true">≡→</span></ToolbarButton>
         <ToolbarButton active={alignment === "left"} label="Align left" onClick={() => editor.chain().focus().setTextAlign("left").run()}><span aria-hidden="true">☰</span></ToolbarButton>
         <ToolbarButton active={alignment === "center"} label="Align center" onClick={() => editor.chain().focus().setTextAlign("center").run()}><span aria-hidden="true">≡</span></ToolbarButton>
         <ToolbarButton active={alignment === "right"} label="Align right" onClick={() => editor.chain().focus().setTextAlign("right").run()}><span aria-hidden="true">☷</span></ToolbarButton>
@@ -277,6 +324,9 @@ export function DraftEditor({
         editor={editor}
         className="min-h-72 overflow-x-auto p-4 [&_.ProseMirror]:min-h-64 [&_.ProseMirror]:outline-none [&_.ProseMirror_table]:my-4 [&_.ProseMirror_table]:w-full [&_.ProseMirror_table]:border-collapse [&_.ProseMirror_td]:min-w-24 [&_.ProseMirror_td]:border [&_.ProseMirror_td]:p-2 [&_.ProseMirror_th]:min-w-24 [&_.ProseMirror_th]:border [&_.ProseMirror_th]:bg-muted [&_.ProseMirror_th]:p-2 [&_.ProseMirror_th]:text-left"
       />
+      <p className="border-t px-4 py-2 text-xs text-muted-foreground" id="legal-editor-shortcuts">
+        Keyboard: Tab and Shift+Tab adjust indentation; Ctrl+M moves focus to the next control.
+      </p>
       {citationDialog ? (
         <div
           aria-modal="true"

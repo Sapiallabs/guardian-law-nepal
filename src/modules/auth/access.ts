@@ -55,6 +55,14 @@ export async function getAccessResult(permission: PermissionKey): Promise<
   return { kind: "authorized", principal };
 }
 
+/** Authentication-only guard for Community participation.  Community members
+ * do not need a legal drafting permission in order to ask or answer. */
+export async function requireAuthenticatedUser() {
+  const principal = await getCurrentPrincipal();
+  if (!principal) redirect("/login");
+  return principal;
+}
+
 export async function requirePagePermission(permission: PermissionKey) {
   const result = await getAccessResult(permission);
   if (result.kind === "unauthenticated") redirect("/login");

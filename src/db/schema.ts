@@ -631,3 +631,459 @@ export const editorNotes = mysqlTable(
     ),
   ],
 );
+
+// Community records are intentionally separate from the authoritative legal
+// library.  They can cite a provision by its permanent ID, but never own or
+// alter the provision text itself.
+export const communityCategories = mysqlTable(
+  "community_categories",
+  {
+    id: primaryUuid(),
+    name: varchar("name", { length: 120 }).notNull(),
+    slug: varchar("slug", { length: 160 }).notNull(),
+    description: text("description"),
+    sortOrder: int("sort_order").default(0).notNull(),
+    isActive: boolean("is_active").default(true).notNull(),
+    createdAt,
+    updatedAt,
+  },
+  (table) => [
+    uniqueIndex("community_categories_slug_unique").on(table.slug),
+    index("community_categories_active_order_index").on(
+      table.isActive,
+      table.sortOrder,
+    ),
+  ],
+);
+
+export const communityTags = mysqlTable(
+  "community_tags",
+  {
+    id: primaryUuid(),
+    name: varchar("name", { length: 80 }).notNull(),
+    slug: varchar("slug", { length: 100 }).notNull(),
+    createdAt,
+    updatedAt,
+  },
+  (table) => [uniqueIndex("community_tags_slug_unique").on(table.slug)],
+);
+
+export const communityQuestions = mysqlTable(
+  "community_questions",
+  {
+    id: primaryUuid(),
+    slug: varchar("slug", { length: 255 }).notNull(),
+    title: text("title").notNull(),
+    bodyJson: json("body_json").notNull(),
+    bodyText: mediumtext("body_text").notNull(),
+    // New questions can be posted without pre-classifying them. Historical
+    // questions retain their category relation when one was supplied.
+    categoryId: uuid("category_id").references(() => communityCategories.id, {
+      onDelete: "restrict",
+    }),
+    authorId: uuid("author_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    status: varchar("status", { length: 24 }).default("PUBLISHED").notNull(),
+    answerCount: int("answer_count").default(0).notNull(),
+    viewCount: int("view_count").default(0).notNull(),
+    lastActivityAt: dateTime("last_activity_at").default(currentTimestamp).notNull(),
+    createdAt,
+    updatedAt,
+  },
+  (table) => [
+    uniqueIndex("community_questions_slug_unique").on(table.slug),
+    index("community_questions_category_status_activity_index").on(
+      table.categoryId,
+      table.status,
+      table.lastActivityAt,
+    ),
+    index("community_questions_author_created_index").on(
+      table.authorId,
+      table.createdAt,
+    ),
+    index("community_questions_status_answers_index").on(
+      table.status,
+      table.answerCount,
+    ),
+  ],
+);
+
+export const communityQuestionTags = mysqlTable(
+  "community_question_tags",
+  {
+    questionId: uuid("question_id")
+      .notNull()
+      .references(() => communityQuestions.id, { onDelete: "cascade" }),
+    tagId: uuid("tag_id")
+      .notNull()
+      .references(() => communityTags.id, { onDelete: "cascade" }),
+    createdAt,
+  },
+  (table) => [
+    primaryKey({ columns: [table.questionId, table.tagId] }),
+    index("community_question_tags_tag_index").on(table.tagId),
+  ],
+);
+
+export const communityAnswers = mysqlTable(
+  "community_answers",
+  {
+    id: primaryUuid(),
+    questionId: uuid("question_id")
+      .notNull()
+      .references(() => communityQuestions.id, { onDelete: "restrict" }),
+    authorId: uuid("author_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    bodyJson: json("body_json").notNull(),
+    bodyText: mediumtext("body_text").notNull(),
+    status: varchar("status", { length: 24 }).default("PUBLISHED").notNull(),
+    helpfulCount: int("helpful_count").default(0).notNull(),
+    createdAt,
+    updatedAt,
+  },
+  (table) => [
+    index("community_answers_question_status_created_index").on(
+      table.questionId,
+      table.status,
+      table.createdAt,
+    ),
+    index("community_answers_author_created_index").on(table.authorId, table.createdAt),
+  ],
+);
+
+// Replies are intentionally limited to one relation: every reply belongs to
+// an answer, never another reply.  replyToUserId supplies conversational
+// context without creating an unbounded comment tree.
+export const communityReplies = mysqlTable(
+  "community_replies",
+  {
+    id: primaryUuid(),
+    answerId: uuid("answer_id")
+      .notNull()
+      .references(() => communityAnswers.id, { onDelete: "restrict" }),
+    authorId: uuid("author_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    replyToUserId: uuid("reply_to_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    bodyJson: json("body_json").notNull(),
+    bodyText: mediumtext("body_text").notNull(),
+    status: varchar("status", { length: 24 }).default("PUBLISHED").notNull(),
+    createdAt,
+    updatedAt,
+  },
+  (table) => [
+    index("community_replies_answer_status_created_index").on(
+      table.answerId,
+      table.status,
+      table.createdAt,
+    ),
+    index("community_replies_author_created_index").on(table.authorId, table.createdAt),
+  ],
+);
+
+export const communityAnswerHelpfulVotes = mysqlTable(
+  "community_answer_helpful_votes",
+  {
+    answerId: uuid("answer_id")
+      .notNull()
+      .references(() => communityAnswers.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    value: int("value").default(1).notNull(),
+    createdAt,
+  },
+  (table) => [
+    primaryKey({ columns: [table.answerId, table.userId] }),
+    index("community_helpful_votes_user_index").on(table.userId, table.createdAt),
+  ],
+);
+
+export const communityQuestionFollows = mysqlTable(
+  "community_question_follows",
+  {
+    questionId: uuid("question_id")
+      .notNull()
+      .references(() => communityQuestions.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    createdAt,
+  },
+  (table) => [
+    primaryKey({ columns: [table.questionId, table.userId] }),
+    index("community_follows_user_created_index").on(table.userId, table.createdAt),
+  ],
+);
+
+export const communityQuestionLikes = mysqlTable(
+  "community_question_likes",
+  {
+    questionId: uuid("question_id").notNull().references(() => communityQuestions.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    createdAt,
+  },
+  (table) => [
+    primaryKey({ columns: [table.questionId, table.userId] }),
+    index("community_question_likes_user_index").on(table.userId, table.createdAt),
+  ],
+);
+
+export const communityReplyVotes = mysqlTable(
+  "community_reply_votes",
+  {
+    replyId: uuid("reply_id").notNull().references(() => communityReplies.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    value: int("value").notNull(),
+    createdAt,
+    updatedAt,
+  },
+  (table) => [
+    primaryKey({ columns: [table.replyId, table.userId] }),
+    index("community_reply_votes_user_index").on(table.userId, table.createdAt),
+  ],
+);
+
+export const communityQuestionViews = mysqlTable(
+  "community_question_views",
+  {
+    questionId: uuid("question_id").notNull().references(() => communityQuestions.id, { onDelete: "cascade" }),
+    viewerKey: varchar("viewer_key", { length: 128 }).notNull(),
+    lastViewedAt: dateTime("last_viewed_at").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.questionId, table.viewerKey] }),
+    index("community_question_views_viewed_index").on(table.lastViewedAt),
+  ],
+);
+
+export const communityComments = mysqlTable(
+  "community_comments",
+  {
+    id: primaryUuid(),
+    questionId: uuid("question_id").references(() => communityQuestions.id, { onDelete: "cascade" }),
+    answerId: uuid("answer_id").references(() => communityAnswers.id, { onDelete: "cascade" }),
+    authorId: uuid("author_id").notNull().references(() => users.id, { onDelete: "restrict" }),
+    bodyText: text("body_text").notNull(),
+    status: varchar("status", { length: 24 }).default("PUBLISHED").notNull(),
+    createdAt,
+    updatedAt,
+  },
+  (table) => [
+    index("community_comments_question_created_index").on(table.questionId, table.status, table.createdAt),
+    index("community_comments_answer_created_index").on(table.answerId, table.status, table.createdAt),
+    index("community_comments_author_created_index").on(table.authorId, table.createdAt),
+  ],
+);
+
+export const referenceDocuments = mysqlTable(
+  "reference_documents",
+  {
+    id: primaryUuid(),
+    title: text("title").notNull(),
+    slug: varchar("slug", { length: 255 }).notNull(),
+    documentType: varchar("document_type", { length: 64 }).notNull(),
+    issuingAuthority: varchar("issuing_authority", { length: 255 }).notNull(),
+    referenceNumber: varchar("reference_number", { length: 160 }),
+    issueDate: dateTime("issue_date"),
+    effectiveDate: dateTime("effective_date"),
+    legalFamilyId: uuid("legal_family_id").references(() => legalFamilies.id, {
+      onDelete: "restrict",
+    }),
+    relatedLawId: uuid("related_law_id").references(() => laws.id, {
+      onDelete: "restrict",
+    }),
+    description: text("description"),
+    officialUrl: text("official_url"),
+    controlledPdfPath: text("controlled_pdf_path"),
+    status: varchar("status", { length: 24 }).default("DRAFT").notNull(),
+    createdBy: uuid("created_by")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    updatedBy: uuid("updated_by")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    publishedAt: dateTime("published_at"),
+    createdAt,
+    updatedAt,
+  },
+  (table) => [
+    uniqueIndex("reference_documents_slug_unique").on(table.slug),
+    index("reference_documents_status_type_date_index").on(
+      table.status,
+      table.documentType,
+      table.issueDate,
+    ),
+    index("reference_documents_related_law_index").on(table.relatedLawId),
+  ],
+);
+
+// Citation snapshots deliberately do not foreign-key legal section/revision
+// IDs.  A super-admin may permanently remove a provision, while a public
+// discussion must retain a clear historical citation rather than fail or
+// silently point at a replacement section.
+export const communityCitations = mysqlTable(
+  "community_citations",
+  {
+    id: primaryUuid(),
+    questionId: uuid("question_id").references(() => communityQuestions.id, {
+      onDelete: "cascade",
+    }),
+    answerId: uuid("answer_id").references(() => communityAnswers.id, {
+      onDelete: "cascade",
+    }),
+    replyId: uuid("reply_id").references(() => communityReplies.id, {
+      onDelete: "cascade",
+    }),
+    kind: varchar("kind", { length: 16 }).notNull(),
+    sectionId: uuid("section_id"),
+    sectionRevisionId: uuid("section_revision_id"),
+    referenceDocumentId: uuid("reference_document_id").references(
+      () => referenceDocuments.id,
+      { onDelete: "restrict" },
+    ),
+    instrumentTitleSnapshot: text("instrument_title_snapshot").notNull(),
+    lawSlugSnapshot: varchar("law_slug_snapshot", { length: 255 }),
+    provisionLabelSnapshot: varchar("provision_label_snapshot", { length: 64 }),
+    sectionNumberSnapshot: varchar("section_number_snapshot", { length: 64 }),
+    sectionTitleSnapshot: text("section_title_snapshot"),
+    documentTitleSnapshot: text("document_title_snapshot"),
+    documentReferenceSnapshot: text("document_reference_snapshot"),
+    sortOrder: int("sort_order").notNull(),
+    createdAt,
+  },
+  (table) => [
+    index("community_citations_question_index").on(table.questionId, table.sortOrder),
+    index("community_citations_answer_index").on(table.answerId, table.sortOrder),
+    index("community_citations_reply_index").on(table.replyId, table.sortOrder),
+    index("community_citations_section_index").on(table.sectionId),
+    index("community_citations_document_index").on(table.referenceDocumentId),
+  ],
+);
+
+// Community trust badges are profile metadata; they are not authorization
+// roles and cannot confer legal-drafting permissions.
+export const communityProfiles = mysqlTable(
+  "community_profiles",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    profession: varchar("profession", { length: 120 }),
+    isVerifiedProfessional: boolean("is_verified_professional")
+      .default(false)
+      .notNull(),
+    verificationNote: text("verification_note"),
+    publicBio: text("public_bio"),
+    updatedBy: uuid("updated_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt,
+    updatedAt,
+  },
+);
+
+export const communityProfileExpertise = mysqlTable(
+  "community_profile_expertise",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => communityProfiles.userId, { onDelete: "cascade" }),
+    expertise: varchar("expertise", { length: 120 }).notNull(),
+    createdAt,
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.expertise] }),
+    index("community_profile_expertise_expertise_index").on(table.expertise),
+  ],
+);
+
+export const communityReports = mysqlTable(
+  "community_reports",
+  {
+    id: primaryUuid(),
+    targetType: varchar("target_type", { length: 16 }).notNull(),
+    targetId: uuid("target_id").notNull(),
+    reporterId: uuid("reporter_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    reason: varchar("reason", { length: 48 }).notNull(),
+    details: text("details"),
+    status: varchar("status", { length: 24 }).default("OPEN").notNull(),
+    resolvedBy: uuid("resolved_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    resolvedAt: dateTime("resolved_at"),
+    createdAt,
+    updatedAt,
+  },
+  (table) => [
+    uniqueIndex("community_reports_target_reporter_unique").on(
+      table.targetType,
+      table.targetId,
+      table.reporterId,
+    ),
+    index("community_reports_status_created_index").on(table.status, table.createdAt),
+  ],
+);
+
+export const communityModerationActions = mysqlTable(
+  "community_moderation_actions",
+  {
+    id: primaryUuid(),
+    targetType: varchar("target_type", { length: 16 }).notNull(),
+    targetId: uuid("target_id").notNull(),
+    reportId: uuid("report_id").references(() => communityReports.id, {
+      onDelete: "set null",
+    }),
+    action: varchar("action", { length: 32 }).notNull(),
+    reason: text("reason").notNull(),
+    moderatorId: uuid("moderator_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    createdAt,
+  },
+  (table) => [
+    index("community_moderation_actions_target_index").on(
+      table.targetType,
+      table.targetId,
+      table.createdAt,
+    ),
+    index("community_moderation_actions_moderator_index").on(
+      table.moderatorId,
+      table.createdAt,
+    ),
+  ],
+);
+
+// A compact audit stream drives rate limits and the authenticated user's
+// workspace activity without conflating professional discussion with law.
+export const communityActivity = mysqlTable(
+  "community_activity",
+  {
+    id: primaryUuid(),
+    actorId: uuid("actor_id").references(() => users.id, { onDelete: "set null" }),
+    action: varchar("action", { length: 48 }).notNull(),
+    targetType: varchar("target_type", { length: 24 }).notNull(),
+    targetId: uuid("target_id"),
+    metadata: json("metadata"),
+    createdAt,
+  },
+  (table) => [
+    index("community_activity_actor_action_created_index").on(
+      table.actorId,
+      table.action,
+      table.createdAt,
+    ),
+    index("community_activity_target_created_index").on(
+      table.targetType,
+      table.targetId,
+      table.createdAt,
+    ),
+  ],
+);

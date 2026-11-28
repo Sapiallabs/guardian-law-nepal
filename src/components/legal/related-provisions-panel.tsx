@@ -25,9 +25,9 @@ export function RelatedProvisionsPanel({
   links: RelatedProvision[];
 }) {
   return (
-    <aside
+    <section
       aria-labelledby="related-provisions-heading"
-      className="mt-6 rounded-xl border bg-card p-5 xl:sticky xl:top-4 xl:mt-0"
+      className="pb-5"
     >
       <h2 className="font-semibold" id="related-provisions-heading">
         Related provisions
@@ -57,6 +57,6 @@ export function RelatedProvisionsPanel({
           No related provisions for this section.
         </p>
       )}
-    </aside>
+    </section>
   );
 }

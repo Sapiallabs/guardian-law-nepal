@@ -34,10 +34,16 @@ test.describe.serial("authenticated legal workflows", () => {
     await expectNoHorizontalOverflow(page);
     await page.getByLabel("Open navigation menu").click();
     await expect(page.getByRole("link", { name: "Library" })).toBeVisible();
-    await expect(page.getByRole("link", { name: "Search" })).toBeVisible();
-    await expect(page.getByRole("link", { name: "Dashboard" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Community", exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: "My Community" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Search" })).toHaveCount(0);
     await expect(page.getByRole("link", { name: "Start Drafting" })).toHaveCount(0);
     await expect(page.getByRole("link", { name: "Users" })).toHaveCount(0);
+    const globalSearch = page.getByRole("search", { name: "Search Guardian Learning Hub" });
+    await globalSearch.getByLabel("Search Acts, sections, rules, and keywords").fill('"Registration e2e phrase"');
+    await globalSearch.getByRole("button", { name: "Submit search" }).click();
+    await expect(page).toHaveURL(/\/search\?q=%22Registration%20e2e%20phrase%22/);
+    await expect(page.getByLabel("Keyword", { exact: true })).toHaveValue('"Registration e2e phrase"');
     await expectNoHorizontalOverflow(page);
   });
 
@@ -110,9 +116,65 @@ test.describe.serial("authenticated legal workflows", () => {
     await expect(page.getByText("Search result for:")).toHaveCount(0);
   });
 
+  test("legal editors can indent paragraphs with the keyboard and save the draft", async ({ page }) => {
+    await signIn(page, "editor", "/admin/laws");
+    await openFixtureSourceForEditing(page);
+    await page.getByRole("button", { name: "Edit", exact: true }).click();
+
+    const editor = page.getByRole("textbox", { name: "Legal text editor" });
+    const paragraphs = editor.locator("p");
+    await editor.click();
+    await page.keyboard.press("Tab");
+    await expect(paragraphs.first()).toHaveAttribute("data-indent", "1");
+
+    await page.keyboard.press("End");
+    await page.keyboard.press("Enter");
+    await expect(paragraphs.nth(1)).toHaveAttribute("data-indent", "1");
+
+    await page.keyboard.press("Control+a");
+    await page.keyboard.press("Tab");
+    await expect(paragraphs.first()).toHaveAttribute("data-indent", "2");
+    await expect(paragraphs.nth(1)).toHaveAttribute("data-indent", "2");
+    await page.keyboard.press("Shift+Tab");
+    await expect(paragraphs.first()).toHaveAttribute("data-indent", "1");
+    await expect(paragraphs.nth(1)).toHaveAttribute("data-indent", "1");
+
+    await page.keyboard.press("Control+z");
+    await expect(paragraphs.first()).toHaveAttribute("data-indent", "2");
+    await page.keyboard.press("Control+y");
+    await expect(paragraphs.first()).toHaveAttribute("data-indent", "1");
+    await expect(paragraphs).toHaveCount(2);
+
+    await paragraphs.first().click({ position: { x: 1, y: 10 } });
+    await expect
+      .poll(() => editor.evaluate((element) => {
+        const paragraph = element.querySelector("p");
+        const selection = window.getSelection();
+        return Boolean(
+          paragraph &&
+          selection?.isCollapsed &&
+          selection.anchorNode?.parentElement === paragraph &&
+          selection.anchorOffset === 0,
+        );
+      }))
+      .toBe(true);
+    await page.keyboard.press("Backspace");
+    await expect(paragraphs.first()).not.toHaveAttribute("data-indent", "1");
+    await expect(paragraphs.nth(1)).toHaveAttribute("data-indent", "1");
+
+    await paragraphs.nth(1).click();
+    await page.keyboard.press("Control+m");
+    await expect(page.getByRole("button", { name: "Save Draft" })).toBeFocused();
+    await page.getByRole("button", { name: "Save Draft" }).click();
+    await expect(page).toHaveURL(/message=draft-saved/);
+
+    const reopenedEditor = page.getByRole("textbox", { name: "Legal text editor" });
+    await expect(reopenedEditor.locator("p").nth(1)).toHaveAttribute("data-indent", "1");
+  });
+
   test("related provisions work in both reader directions and editor controls update then remove the fixture link", async ({ page }) => {
     await signIn(page, "reader", "/laws/e2e-companies-act");
-    const related = page.locator('aside[aria-labelledby="related-provisions-heading"]');
+    const related = page.getByRole("region", { name: "Related provisions" });
     await expect(related.getByText("E2E Registration Rule 2082")).toBeVisible();
     await expect(related.getByText("Open →")).toBeVisible();
     await related.getByRole("link", { name: /E2E Registration Rule 2082/ }).click();

@@ -1,0 +1,13 @@
+import Link from "next/link";
+
+import { moderateCommunityContentAction } from "@/app/community/actions";
+import { Container } from "@/components/layout/container";
+import { PageHeader } from "@/components/layout/page-header";
+import { requirePagePermission } from "@/modules/auth/access";
+import { listCommunityReports } from "@/modules/community/community";
+
+export default async function CommunityModerationPage() {
+  await requirePagePermission("community:moderate");
+  const reports = await listCommunityReports();
+  return <main className="py-10 sm:py-12"><Container><PageHeader actions={<><Link className="rounded border px-3 py-2 text-sm text-primary" href="/admin/community/references">Reference Documents</Link><Link className="rounded border px-3 py-2 text-sm text-primary" href="/admin/community/profiles">Professional profiles</Link></>} description="Review reported Community content. Professional disagreement is not itself a moderation reason." eyebrow="Administration" title="Community moderation" />{reports.length ? <div className="mt-8 space-y-4">{reports.map((report) => <article className="rounded-xl border bg-card p-5" key={report.id}><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs font-semibold text-primary">{report.targetType} · {report.reason}</p><p className="mt-1 text-sm text-muted-foreground">Reported by {report.reporterName} on {report.createdAt.toLocaleDateString()}</p></div><span className="rounded-full bg-amber-100 px-2 py-1 text-xs font-medium text-amber-800">Pending</span></div>{report.details ? <p className="mt-3 text-sm">{report.details}</p> : null}<form action={moderateCommunityContentAction} className="mt-4 flex flex-wrap items-end gap-3"><input name="reportId" type="hidden" value={report.id}/><input name="targetId" type="hidden" value={report.targetId}/><input name="targetType" type="hidden" value={report.targetType}/><label className="min-w-56 flex-1 text-sm font-medium">Reason for action<input className="mt-1 w-full rounded border px-3 py-2" minLength={3} name="reason" required /></label><select className="rounded border px-3 py-2 text-sm" name="action"><option value="HIDE">Hide pending review</option><option value="REMOVE">Remove</option><option value="RESTORE">Restore</option></select><button className="rounded bg-primary px-3 py-2 text-sm text-primary-foreground">Record action</button></form></article>)}</div> : <section className="mt-8 rounded-xl border border-dashed p-6 text-muted-foreground"><p className="font-medium text-foreground">No pending reports.</p><p className="mt-1 text-sm">Moderation actions and reasons remain in the Community audit trail.</p></section>}</Container></main>;
+}

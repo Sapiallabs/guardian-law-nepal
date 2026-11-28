@@ -14,19 +14,25 @@ describe("header navigation", () => {
     expect(headerNavigationItems.map((item) => item.href)).not.toContain("/admin/families");
   });
 
-  it("only shows permission-approved navigation items", () => {
+  it("removes duplicate Search navigation and only shows private Community activity to signed-in users", () => {
     expect(
-      getVisibleHeaderNavigationItems(rolePermissionKeys[ROLE_KEYS.generalUser]).map(
+      getVisibleHeaderNavigationItems(
+        rolePermissionKeys[ROLE_KEYS.generalUser],
+        true,
+      ).map(
         (item) => item.label,
       ),
-    ).toEqual(["Library", "Search", "Dashboard"]);
+    ).toEqual(["Library", "Community", "My Community"]);
 
     expect(
       getVisibleHeaderNavigationItems([
         PERMISSION_KEYS.manageUsers,
         PERMISSION_KEYS.manageRoles,
       ]).map((item) => item.label),
-    ).toEqual(["Users", "Roles"]);
+    ).toEqual(["Library", "Community", "Users", "Roles"]);
+
+    expect(headerNavigationItems.map((item) => item.label)).not.toContain("Search");
+    expect(headerNavigationItems.map((item) => item.href)).not.toContain("/dashboard");
   });
 
   it("marks current and descendant routes active, including hidden content administration", () => {
@@ -38,7 +44,7 @@ describe("header navigation", () => {
     expect(isHeaderNavigationItemActive("/laws/labour-act", library!)).toBe(true);
     expect(isHeaderNavigationItemActive("/admin/laws/example", drafting!)).toBe(true);
     expect(isHeaderNavigationItemActive("/admin/families", drafting!)).toBe(true);
-    expect(isHeaderNavigationItemActive("/dashboard", drafting!)).toBe(false);
+    expect(isHeaderNavigationItemActive("/my-community", drafting!)).toBe(false);
   });
 
   it("creates a safe search URL and omits an empty query", () => {

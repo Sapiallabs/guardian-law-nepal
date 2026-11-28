@@ -1,5 +1,6 @@
 "use client";
 
+import { useId } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import { cn } from "@/lib/utils";
@@ -15,6 +16,7 @@ export function HeaderSearch({ className }: HeaderSearchProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const searchQuery = pathname === "/search" ? searchParams.get("q") ?? "" : "";
+  const inputId = useId();
 
   return (
     <form
@@ -30,7 +32,7 @@ export function HeaderSearch({ className }: HeaderSearchProps) {
       }}
       role="search"
     >
-      <label className="sr-only" htmlFor="global-law-search">
+      <label className="sr-only" htmlFor={inputId}>
         Search Acts, sections, rules, and keywords
       </label>
       <svg
@@ -49,7 +51,7 @@ export function HeaderSearch({ className }: HeaderSearchProps) {
       <input
         className="h-10 w-full rounded-md border bg-background py-2 pr-10 pl-9 text-sm outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30"
         defaultValue={searchQuery}
-        id="global-law-search"
+        id={inputId}
         name="q"
         placeholder="Search Acts, sections, rules, keywords..."
         type="search"

@@ -1,6 +1,9 @@
 "use client";
 
 import { Extension, Mark, mergeAttributes, Node } from "@tiptap/core";
+import { closeHistory } from "@tiptap/pm/history";
+import type { ResolvedPos } from "@tiptap/pm/model";
+import type { EditorState, Transaction } from "@tiptap/pm/state";
 import {
   NodeViewWrapper,
   ReactNodeViewRenderer,
@@ -9,6 +12,11 @@ import {
 import { useEffect, useState } from "react";
 
 import { amendmentCitationNodeType } from "@/modules/legal/citations";
+import {
+  MAX_PARAGRAPH_INDENT,
+  normalizedParagraphIndent,
+  PARAGRAPH_INDENT_WIDTH_EM,
+} from "@/modules/legal/paragraph-indentation";
 
 declare module "@tiptap/core" {
   interface Commands<ReturnType> {
@@ -23,6 +31,7 @@ declare module "@tiptap/core" {
     };
     paragraphFormatting: {
       decreaseIndent: () => ReturnType;
+      decreaseIndentAtParagraphStart: () => ReturnType;
       increaseIndent: () => ReturnType;
       setTextAlign: (alignment: ParagraphAlignment) => ReturnType;
     };
@@ -35,11 +44,13 @@ const alignmentValues = new Set<ParagraphAlignment>(["left", "center", "right"])
 
 /**
  * Adds the small set of paragraph controls used by the legal editor without
- * changing the document model outside paragraph attributes. List indentation
- * continues to use TipTap's native list commands.
+ * changing the document model outside paragraph attributes. A range of legal
+ * paragraphs is updated in one transaction so it remains one undo step. List
+ * indentation continues to use TipTap's native list commands.
  */
 export const ParagraphFormatting = Extension.create({
   name: "paragraphFormatting",
+  priority: 1_000,
 
   addGlobalAttributes() {
     return [
@@ -50,13 +61,13 @@ export const ParagraphFormatting = Extension.create({
             default: 0,
             parseHTML: (element) => {
               const value = Number.parseInt(element.getAttribute("data-indent") || "0", 10);
-              return Number.isInteger(value) && value > 0 ? Math.min(value, 5) : 0;
+              return normalizedParagraphIndent(value);
             },
             renderHTML: (attributes) =>
               attributes.indent
                 ? {
                     "data-indent": attributes.indent,
-                    style: `margin-left: ${attributes.indent * 2}em`,
+                    style: `margin-left: ${attributes.indent * PARAGRAPH_INDENT_WIDTH_EM}em`,
                   }
                 : {},
           },
@@ -80,27 +91,24 @@ export const ParagraphFormatting = Extension.create({
     return {
       decreaseIndent:
         () =>
-        ({ editor, commands }) => {
+        ({ editor, commands, dispatch, state, tr }) => {
           if (editor.isActive("listItem")) {
             return commands.liftListItem("listItem");
           }
 
-          const current = Number(editor.getAttributes("paragraph").indent) || 0;
-          return commands.updateAttributes("paragraph", {
-            indent: Math.max(0, current - 1),
-          });
+          return updateSelectedParagraphIndents(state, tr, dispatch, -1);
         },
+      decreaseIndentAtParagraphStart:
+        () =>
+        ({ dispatch, state }) => outdentIndentedParagraphAtStart(state, dispatch),
       increaseIndent:
         () =>
-        ({ editor, commands }) => {
+        ({ editor, commands, dispatch, state, tr }) => {
           if (editor.isActive("listItem")) {
             return commands.sinkListItem("listItem");
           }
 
-          const current = Number(editor.getAttributes("paragraph").indent) || 0;
-          return commands.updateAttributes("paragraph", {
-            indent: Math.min(5, current + 1),
-          });
+          return updateSelectedParagraphIndents(state, tr, dispatch, 1);
         },
       setTextAlign:
         (alignment) =>
@@ -108,7 +116,124 @@ export const ParagraphFormatting = Extension.create({
           commands.updateAttributes("paragraph", { textAlign: alignment }),
     };
   },
+
+  addKeyboardShortcuts() {
+    return {
+      Tab: () => {
+        this.editor.commands.increaseIndent();
+        return true;
+      },
+      "Shift-Tab": () => {
+        this.editor.commands.decreaseIndent();
+        return true;
+      },
+      Backspace: () => this.editor.commands.decreaseIndentAtParagraphStart(),
+      "Mod-z": () => {
+        this.editor.commands.undo();
+        return true;
+      },
+      "Mod-y": () => {
+        this.editor.commands.redo();
+        return true;
+      },
+      "Mod-Shift-z": () => {
+        this.editor.commands.redo();
+        return true;
+      },
+    };
+  },
 });
+
+function updateSelectedParagraphIndents(
+  state: EditorState,
+  transaction: Transaction,
+  dispatch: ((transaction: Transaction) => void) | undefined,
+  change: 1 | -1,
+) {
+  const positions = paragraphPositionsInSelection(state);
+  let changed = false;
+
+  for (const position of positions) {
+    const node = state.doc.nodeAt(position);
+    if (!node) continue;
+
+    const current = normalizedParagraphIndent(node.attrs.indent);
+    const next = Math.min(MAX_PARAGRAPH_INDENT, Math.max(0, current + change));
+    if (current === next) continue;
+
+    transaction.setNodeMarkup(position, undefined, { ...node.attrs, indent: next });
+    changed = true;
+  }
+
+  if (changed && dispatch) dispatch(closeHistory(transaction));
+  return changed;
+}
+
+function paragraphPositionsInSelection(state: EditorState) {
+  const positions = new Set<number>();
+  const { selection } = state;
+
+  if (selection.empty) {
+    const paragraphPosition = currentLegalParagraphPosition(selection.$from);
+    if (paragraphPosition !== null) positions.add(paragraphPosition);
+    return [...positions];
+  }
+
+  state.doc.nodesBetween(selection.from, selection.to, (node, position) => {
+    if (
+      node.type === state.schema.nodes.paragraph &&
+      !isInsideList(state.doc.resolve(position + 1))
+    ) {
+      positions.add(position);
+    }
+  });
+
+  return [...positions];
+}
+
+function currentLegalParagraphPosition(position: ResolvedPos) {
+  for (let depth = position.depth; depth > 0; depth -= 1) {
+    if (position.node(depth).type.name !== "paragraph") continue;
+    if (isInsideList(position, depth)) return null;
+    return position.before(depth);
+  }
+
+  return null;
+}
+
+function isAtStartOfIndentedLegalParagraph(state: EditorState) {
+  if (!state.selection.empty) return false;
+
+  const { $from } = state.selection;
+  const paragraphPosition = currentLegalParagraphPosition($from);
+  if (paragraphPosition === null || $from.parentOffset !== 0) return false;
+
+  const paragraph = state.doc.nodeAt(paragraphPosition);
+  return normalizedParagraphIndent(paragraph?.attrs.indent) > 0;
+}
+
+/**
+ * Handles Backspace at the beginning of an indented legal paragraph without
+ * allowing the browser's native editing behavior to merge it with a sibling.
+ */
+export function outdentIndentedParagraphAtStart(
+  state: EditorState,
+  dispatch: ((transaction: Transaction) => void) | undefined,
+) {
+  if (!isAtStartOfIndentedLegalParagraph(state)) return false;
+  return updateSelectedParagraphIndents(state, state.tr, dispatch, -1);
+}
+
+function isInsideList(position: ResolvedPos, maximumDepth = position.depth) {
+  for (let depth = Math.min(maximumDepth, position.depth); depth > 0; depth -= 1) {
+    const type = position.node(depth).type.name;
+    if (type === "bulletList" || type === "orderedList" || type === "listItem") {
+      return true;
+    }
+  }
+
+  return false;
+}
 
 /** A semantic equivalent of TipTap's Superscript extension. */
 export const Superscript = Mark.create({
